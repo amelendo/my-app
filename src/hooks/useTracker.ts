@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { TrackPoint } from "@/utils/gpxParser";
+import type { LivePosition } from "@/hooks/useLivePosition";
 import { savePath, endSession, beginSession, loadPath as loadStoredPath } from "@/lib/trackStore";
 
 /* ------------------- Constantes ------------------- */
 const ACCURACY_MAX_M = 25;        // rejet des fixes trop imprécis
-const JUMP_MAX_M = 100;           // rejet des sauts GPS aberrants
+const JUMP_MAX_M = 100;           // au-delà, l'écart doit rester plausible
+const JUMP_MAX_SPEED_MS = 12;     // vitesse max (m/s) d'un écart plausible
+const JUMP_RESYNC_STREAK = 5;     // fixes rejetés mais cohérents avant re-calage
 const ELEVATION_THRESHOLD_M = 3;  // seuil anti-bruit pour le D+ (comme gpxParser)
 const EMA_ALPHA = 0.35;           // lissage exponentiel de la position
 const SAVE_INTERVAL_MS = 4000;    // fréquence max de sauvegarde IndexedDB
 const WEAK_SIGNAL_STREAK = 8;     // nb de fixes rejetés avant alerte
+
+/** Ce que l'arrêt renvoie : la sortie complète, au dernier point reçu. */
+export interface FinishedSession {
+  points: TrackPoint[];
+  distanceKm: number;
+  elevationM: number;
+  movingMs: number;
+}
 
 /* ------------------- Utils géo ------------------- */
 function haversineMeters(p1: TrackPoint, p2: TrackPoint): number {
@@ -23,8 +34,18 @@ function haversineMeters(p1: TrackPoint, p2: TrackPoint): number {
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
+/** Vrai si l'on a pu aller de `from` à `to` dans le temps écoulé. */
+function isPlausibleMove(from: TrackPoint, to: TrackPoint): boolean {
+  const gapM = haversineMeters(from, to);
+  if (gapM <= JUMP_MAX_M) return true;
+  const elapsedS = (Number(to.time) - Number(from.time)) / 1000;
+  return elapsedS > 0 && gapM / elapsedS <= JUMP_MAX_SPEED_MS;
+}
+
 /* ------------------- Hook principal ------------------- */
-export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
+/** `onPosition` sert à l'affichage : il reçoit aussi les positions imprécises
+ *  ou en pause, qui ne sont pas enregistrées. */
+export function useTracker(onPosition?: (p: LivePosition) => void) {
   const [isTracking, setIsTracking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [wakeActive, setWakeActive] = useState(false); // écran maintenu allumé
@@ -41,6 +62,8 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
   const emaRef = useRef<{ lat: number; lon: number } | null>(null);
   const lastSavedRef = useRef(0);
   const weakStreakRef = useRef(0);
+  const lastRejectedRef = useRef<TrackPoint | null>(null);
+  const rejectedStreakRef = useRef(0);
 
   // Pause : suspension de l'enregistrement + temps réellement en mouvement
   const pausedRef = useRef(false);
@@ -82,12 +105,17 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
 
   /* ------------------- GPS ------------------- */
   const handlePosition = (pos: GeolocationPosition) => {
-    if (pausedRef.current) return; // en pause : on n'enregistre rien
-
     const { latitude, longitude, altitude, accuracy } = pos.coords;
+    const shown = { lat: latitude, lon: longitude, accuracyM: accuracy };
+
+    if (pausedRef.current) {
+      onPosition?.(shown); // en pause : on affiche, on n'enregistre rien
+      return;
+    }
 
     // Filtre précision, avec alerte si le signal reste faible
     if (accuracy > ACCURACY_MAX_M) {
+      onPosition?.(shown);
       weakStreakRef.current += 1;
       if (weakStreakRef.current === WEAK_SIGNAL_STREAK) {
         toast.warning("Signal GPS faible — position peu fiable");
@@ -95,6 +123,35 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
       return;
     }
     weakStreakRef.current = 0;
+
+    // Saut GPS : jugé sur la position BRUTE et AVANT le lissage, pour qu'un
+    // point aberrant ne le fausse pas. Le critère est la vitesse : après un trou
+    // de signal (écran verrouillé), un grand écart est normal et doit passer.
+    const last = pathRef.current[pathRef.current.length - 1];
+    const raw: TrackPoint = {
+      lat: latitude,
+      lon: longitude,
+      time: pos.timestamp,
+    };
+    if (last && !reanchorRef.current) {
+      if (!isPlausibleMove(last, raw)) {
+        const rejected = lastRejectedRef.current;
+        rejectedStreakRef.current =
+          rejected && isPlausibleMove(rejected, raw)
+            ? rejectedStreakRef.current + 1
+            : 1;
+        lastRejectedRef.current = raw;
+        if (rejectedStreakRef.current < JUMP_RESYNC_STREAK) return;
+        // Plusieurs fixes cohérents entre eux : c'est le dernier point gardé
+        // qui était faux. On repart d'ici sans compter l'écart.
+        reanchorRef.current = true;
+        emaRef.current = null;
+      } else if (haversineMeters(last, raw) > JUMP_MAX_M) {
+        emaRef.current = null; // trou de signal : on repart du point brut
+      }
+    }
+    lastRejectedRef.current = null;
+    rejectedStreakRef.current = 0;
 
     // Lissage exponentiel non destructif de la position
     if (!emaRef.current) {
@@ -117,7 +174,6 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
 
     if (prev && !reanchorRef.current) {
       const seg = haversineMeters(prev, point);
-      if (seg > JUMP_MAX_M) return; // saut GPS aberrant
 
       // Distance : accumulateur unique (source de vérité)
       distanceKmRef.current += seg / 1000;
@@ -150,7 +206,7 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     if (hours > 0) setAvgSpeed(distanceKmRef.current / hours);
 
     // Marqueur temps réel
-    setCurrentPosition?.(point);
+    onPosition?.({ lat: point.lat, lon: point.lon, accuracyM: accuracy });
 
     // Commit d'état (React 18 batch ces updates automatiquement)
     setUserPath(pathRef.current);
@@ -170,6 +226,17 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     else toast.error(err.message);
   };
 
+  const startWatch = () => {
+    if (watchId.current !== null) {
+      navigator.geolocation.clearWatch(watchId.current);
+    }
+    watchId.current = navigator.geolocation.watchPosition(
+      handlePosition,
+      handleError,
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 1000 }
+    );
+  };
+
   /* ------------------- CONTROLS ------------------- */
   const startTracking = (freeMode = false) => {
     if (!navigator.geolocation) {
@@ -183,6 +250,8 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     eleBufferRef.current = 0;
     emaRef.current = null;
     weakStreakRef.current = 0;
+    lastRejectedRef.current = null;
+    rejectedStreakRef.current = 0;
     lastSavedRef.current = 0;
     startTime.current = Date.now();
 
@@ -201,18 +270,14 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     void beginSession(freeMode); // marque la course comme active
     void requestWakeLock();
 
-    watchId.current = navigator.geolocation.watchPosition(
-      handlePosition,
-      handleError,
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 1000 }
-    );
+    startWatch();
   };
 
   /**
    * Reprend une course interrompue à partir d'un tracé restauré :
    * recalcule distance et D+, puis relance l'enregistrement par-dessus.
    */
-  const resumeSession = (points: TrackPoint[]) => {
+  const resumeSession = (points: TrackPoint[], freeMode = false) => {
     if (!navigator.geolocation || points.length === 0) return;
 
     // Recalcule distance et D+ depuis les points restaurés
@@ -240,8 +305,10 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     elevationRef.current = elev;
     eleBufferRef.current = 0;
     const last = points[points.length - 1];
-    emaRef.current = { lat: last.lat, lon: last.lon };
+    emaRef.current = null; // on a pu se déplacer pendant l'interruption
     weakStreakRef.current = 0;
+    lastRejectedRef.current = null;
+    rejectedStreakRef.current = 0;
     lastSavedRef.current = 0;
     startTime.current = Date.now();
 
@@ -261,12 +328,9 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     setIsPaused(false);
     setIsTracking(true);
 
+    void beginSession(freeMode, pathRef.current); // la session doit exister
     void requestWakeLock();
-    watchId.current = navigator.geolocation.watchPosition(
-      handlePosition,
-      handleError,
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 1000 }
-    );
+    startWatch();
   };
 
   const pauseTracking = () => {
@@ -290,11 +354,15 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     setIsPaused(false);
   };
 
-  const stopTracking = () => {
-    if (watchId.current !== null) {
-      navigator.geolocation.clearWatch(watchId.current);
-      watchId.current = null;
-    }
+  /**
+   * Arrête le suivi et renvoie la sortie. N'efface PAS la session du
+   * téléphone : l'appelant le fait une fois la sortie mise à l'abri.
+   * Renvoie null si aucun suivi n'était en cours.
+   */
+  const stopTracking = (): FinishedSession | null => {
+    if (watchId.current === null) return null;
+    navigator.geolocation.clearWatch(watchId.current);
+    watchId.current = null;
     // Fige le dernier segment de mouvement
     if (!pausedRef.current && segStartRef.current) {
       movingAccumRef.current += Date.now() - segStartRef.current;
@@ -304,7 +372,12 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     setIsPaused(false);
     setIsTracking(false);
     void releaseWakeLock();
-    void endSession(); // fin propre : rien à reprendre
+    return {
+      points: pathRef.current,
+      distanceKm: distanceKmRef.current,
+      elevationM: elevationRef.current,
+      movingMs: movingAccumRef.current,
+    };
   };
 
   /* ------------------- Récupération après crash ------------------- */

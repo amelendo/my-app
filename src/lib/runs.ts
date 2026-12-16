@@ -1,5 +1,5 @@
 // src/lib/runs.ts — lecture/écriture des sorties dans Supabase (table runs).
-import { supabase } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import type { TrackPoint } from "@/utils/gpxParser";
 
 export interface RunRecord {
@@ -13,6 +13,7 @@ export interface RunRecord {
 }
 
 export interface NewRun {
+  id: string; // créé sur le téléphone : un second envoi ne crée pas de doublon
   name: string;
   startedAt: number; // epoch ms
   durationS: number;
@@ -23,12 +24,13 @@ export interface NewRun {
 
 /** Enregistre une sortie sur le compte de l'utilisateur connecté. */
 export async function saveRun(run: NewRun): Promise<void> {
-  if (!supabase) throw new Error("Comptes non configurés");
+  if (!isSupabaseConfigured) throw new Error("Comptes non configurés");
   const { data } = await supabase.auth.getUser();
   const user = data.user;
   if (!user) throw new Error("Non connecté");
 
   const { error } = await supabase.from("runs").insert({
+    id: run.id,
     user_id: user.id,
     name: run.name,
     started_at: new Date(run.startedAt).toISOString(),
@@ -37,12 +39,13 @@ export async function saveRun(run: NewRun): Promise<void> {
     elevation_m: run.elevationM,
     points: run.points,
   });
-  if (error) throw error;
+  // 23505 = identifiant déjà présent : un envoi précédent avait abouti.
+  if (error && error.code !== "23505") throw error;
 }
 
 /** Liste les sorties de l'utilisateur (sans les points, pour rester léger). */
 export async function listRuns(): Promise<RunRecord[]> {
-  if (!supabase) return [];
+  if (!isSupabaseConfigured) return [];
   const { data, error } = await supabase
     .from("runs")
     .select("id,name,started_at,duration_s,distance_km,elevation_m,created_at")
@@ -53,7 +56,7 @@ export async function listRuns(): Promise<RunRecord[]> {
 
 /** Récupère une sortie complète (avec ses points) pour la rouvrir/exporter. */
 export async function getRun(id: string) {
-  if (!supabase) throw new Error("Comptes non configurés");
+  if (!isSupabaseConfigured) throw new Error("Comptes non configurés");
   const { data, error } = await supabase
     .from("runs")
     .select("*")
@@ -65,7 +68,7 @@ export async function getRun(id: string) {
 
 /** Supprime une sortie. */
 export async function deleteRun(id: string): Promise<void> {
-  if (!supabase) throw new Error("Comptes non configurés");
+  if (!isSupabaseConfigured) throw new Error("Comptes non configurés");
   const { error } = await supabase.from("runs").delete().eq("id", id);
   if (error) throw error;
 }
