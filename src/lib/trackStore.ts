@@ -2,6 +2,7 @@
 // Persistance IndexedDB (idb) :
 //  - "session"   : le parcours ENREGISTRÉ en cours (votre tracé GPS)
 //  - "reference" : la trace GPX IMPORTÉE (pour la retrouver hors-ligne)
+//  - "pending"   : les sorties TERMINÉES pas encore envoyées sur le compte
 //
 // La session porte un marqueur "active" : posé au démarrage d'une course,
 // retiré à l'arrêt propre (Stop). S'il subsiste au lancement de l'app, c'est
@@ -9,6 +10,7 @@
 
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { TrackPoint, GPXTrack } from "@/utils/gpxParser";
+import type { NewRun } from "@/lib/runs";
 
 interface SessionValue {
   id: string;
@@ -18,7 +20,15 @@ interface SessionValue {
   updatedAt: number;
 }
 
+/** Sortie terminée, en attente d'envoi. `run.id` évite tout doublon en ligne. */
+export interface PendingRun {
+  id: string;
+  userId: string | null; // compte connecté à l'arrêt, null si aucun
+  run: NewRun;
+}
+
 interface TrackerDB extends DBSchema {
+  pending: { key: string; value: PendingRun };
   session: { key: string; value: SessionValue };
   reference: {
     key: string;
@@ -29,19 +39,23 @@ interface TrackerDB extends DBSchema {
 const DB_NAME = "trail-tracker";
 const SESSION = "session";
 const REFERENCE = "reference";
+const PENDING = "pending";
 const CURRENT = "current";
 
 let dbPromise: Promise<IDBPDatabase<TrackerDB>> | null = null;
 
 function getDB() {
   if (!dbPromise) {
-    dbPromise = openDB<TrackerDB>(DB_NAME, 2, {
+    dbPromise = openDB<TrackerDB>(DB_NAME, 3, {
       upgrade(db) {
         if (!db.objectStoreNames.contains(SESSION)) {
           db.createObjectStore(SESSION, { keyPath: "id" });
         }
         if (!db.objectStoreNames.contains(REFERENCE)) {
           db.createObjectStore(REFERENCE, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(PENDING)) {
+          db.createObjectStore(PENDING, { keyPath: "id" });
         }
       },
     });
@@ -51,29 +65,31 @@ function getDB() {
 
 /* ---------- Parcours enregistré (session GPS) ---------- */
 
-/** Démarre une session : marque la course comme active. */
-export async function beginSession(freeMode: boolean): Promise<void> {
+/** Démarre (ou reprend, avec ses points) une session : course active. */
+export async function beginSession(
+  freeMode: boolean,
+  points: TrackPoint[] = []
+): Promise<void> {
   const db = await getDB();
   await db.put(SESSION, {
     id: CURRENT,
-    points: [],
+    points,
     active: true,
     freeMode,
     updatedAt: Date.now(),
   });
 }
 
-/** Sauvegarde les points en préservant le marqueur actif. */
+/**
+ * Sauvegarde les points de la session en cours. Sans session, ne fait rien :
+ * une sauvegarde qui aboutit après le Stop ne doit pas en recréer une.
+ */
 export async function savePath(points: TrackPoint[]): Promise<void> {
   const db = await getDB();
-  const prev = await db.get(SESSION, CURRENT);
-  await db.put(SESSION, {
-    id: CURRENT,
-    points,
-    active: prev?.active ?? true,
-    freeMode: prev?.freeMode ?? false,
-    updatedAt: Date.now(),
-  });
+  const tx = db.transaction(SESSION, "readwrite");
+  const prev = await tx.store.get(CURRENT);
+  if (prev) await tx.store.put({ ...prev, points, updatedAt: Date.now() });
+  await tx.done;
 }
 
 /** Fin propre (Stop) : efface la session (rien à reprendre). */
@@ -101,6 +117,26 @@ export async function getActiveSession(): Promise<{
     return { points: rec.points, freeMode: rec.freeMode };
   }
   return null;
+}
+
+/* ---------- Sorties terminées en attente d'envoi ---------- */
+
+export async function addPendingRun(
+  run: NewRun,
+  userId: string | null
+): Promise<void> {
+  const db = await getDB();
+  await db.put(PENDING, { id: run.id, userId, run });
+}
+
+export async function listPendingRuns(): Promise<PendingRun[]> {
+  const db = await getDB();
+  return db.getAll(PENDING);
+}
+
+export async function removePendingRun(id: string): Promise<void> {
+  const db = await getDB();
+  await db.delete(PENDING, id);
 }
 
 /* ---------- Trace de référence importée (GPX) ---------- */

@@ -20,7 +20,9 @@ import {
 import ElevationProfile from "@/components/ElevationProfile";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
-import { saveRun } from "@/lib/runs";
+import { isSupabaseConfigured } from "@/lib/supabase";
+import { syncPendingRuns } from "@/lib/pendingRuns";
+import { addPendingRun, endSession } from "@/lib/trackStore";
 
 const MAP_STYLE = "mapbox://styles/mapbox/outdoors-v12";
 
@@ -243,41 +245,74 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
   };
 
   const handleStop = async () => {
-    stopTracking();
+    const finished = stopTracking();
+    if (!finished) return; // arrêt déjà traité
     setRaceMode(false);
 
-    // Sauvegarde sur le compte si connecté et sortie non vide
-    if (session && userPath.length > 1) {
-      try {
-        const durationS = startedAtRef.current
-          ? Math.round((Date.now() - startedAtRef.current) / 1000)
-          : 0;
-        const now = new Date();
-        const dateStr = now.toLocaleDateString("fr-FR", {
-          day: "2-digit",
-          month: "2-digit",
-          year: "numeric",
-        });
-        const timeStr = now.toLocaleTimeString("fr-FR", {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-        const base = freeMode ? "Trail" : trackName;
-        await saveRun({
+    const { points, distanceKm, elevationM, movingMs } = finished;
+    if (points.length < 2) {
+      void endSession(); // rien d'exploitable à garder
+      return;
+    }
+
+    const now = new Date();
+    const dateStr = now.toLocaleDateString("fr-FR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+    const timeStr = now.toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const base = freeMode ? "Trail" : trackName;
+    const userId = session?.user.id ?? null;
+
+    // 1. Mettre la sortie à l'abri sur le téléphone. La session en cours n'est
+    //    effacée qu'ensuite : à tout instant, une copie existe.
+    try {
+      await addPendingRun(
+        {
+          id: crypto.randomUUID(),
           name: `${base} – ${dateStr} ${timeStr}`,
           startedAt: startedAtRef.current ?? Date.now(),
-          durationS,
-          distanceKm: distanceDone,
-          elevationM: elevationDone,
-          points: userPath,
-        });
-        toast.success("Sortie enregistrée dans « Mes sorties ».");
-      } catch (e: any) {
-        toast.error(e?.message ?? "Échec de l'enregistrement de la sortie");
-      }
-    } else if (!session && userPath.length > 1) {
-      toast.info("Connectez-vous pour enregistrer vos sorties.");
+          durationS: Math.round(movingMs / 1000), // hors pauses
+          distanceKm,
+          elevationM,
+          points,
+        },
+        userId
+      );
+      await endSession();
+    } catch (err) {
+      console.error(err);
+      toast.error(
+        "La sortie n'a pas pu être gardée sur le téléphone. Exportez le GPX maintenant."
+      );
+      return;
     }
+
+    // 2. Tenter l'envoi sur le compte. Un échec n'est pas une perte.
+    if (!userId) {
+      toast.info(
+        isSupabaseConfigured
+          ? "Sortie gardée sur ce téléphone. Connectez-vous pour l'envoyer sur votre compte."
+          : "Sortie gardée sur ce téléphone."
+      );
+      return;
+    }
+    try {
+      const { failed } = await syncPendingRuns(userId);
+      if (failed === 0) {
+        toast.success("Sortie enregistrée dans « Mes sorties ».");
+        return;
+      }
+    } catch (err) {
+      console.error(err);
+    }
+    toast.warning(
+      "Envoi impossible. La sortie est gardée sur ce téléphone et partira au retour du réseau."
+    );
   };
 
   // La carte doit se recalculer quand on entre/sort du mode course
@@ -318,16 +353,18 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
   }, [raceMode]);
 
   // Reprise d'une course interrompue : restaure le tracé et relance le suivi
+  // (resumeInitial peut arriver après le montage, si une trace est affichée)
   useEffect(() => {
     if (resumeInitial && resumeInitial.length >= 1) {
-      startedAtRef.current = Date.now();
-      resumeSession(resumeInitial);
+      const firstTime = Number(resumeInitial[0].time);
+      startedAtRef.current = firstTime > 0 ? firstTime : Date.now();
+      resumeSession(resumeInitial, freeMode);
       setRaceMode(true);
       setView("data");
       toast.success("Sortie reprise — enregistrement relancé.");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [resumeInitial]);
 
   /* ---------------- PREFETCH TUILES ---------------- */
   const startPrefetch = async () => {

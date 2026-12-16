@@ -26,6 +26,24 @@ export function distanceMeters(a: TrackPoint, b: TrackPoint): number {
   return R * (2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)));
 }
 
+const METERS_PER_DEG = (6371000 * Math.PI) / 180;
+
+/**
+ * Écart entre une position et le segment [a, b], et place du point projeté
+ * (0 = a, 1 = b). Calcul à plat : exact à l'échelle d'un segment de trace.
+ */
+function projectOnSegment(position: TrackPoint, a: TrackPoint, b: TrackPoint) {
+  const mLon = METERS_PER_DEG * Math.cos((position.lat * Math.PI) / 180);
+  const bx = (b.lon - a.lon) * mLon;
+  const by = (b.lat - a.lat) * METERS_PER_DEG;
+  const px = (position.lon - a.lon) * mLon;
+  const py = (position.lat - a.lat) * METERS_PER_DEG;
+  const len2 = bx * bx + by * by;
+  const ratio =
+    len2 > 0 ? Math.min(1, Math.max(0, (px * bx + py * by) / len2)) : 0;
+  return { distM: Math.hypot(px - ratio * bx, py - ratio * by), ratio };
+}
+
 /**
  * Calcule les informations de navigation pour une position donnée.
  *
@@ -42,39 +60,45 @@ export function computeNavInfo(
 
   const totalKm = track[track.length - 1].cumDist ?? 0;
 
+  // On mesure l'écart aux SEGMENTS, pas aux points : un itinéraire peut avoir
+  // des points espacés de plusieurs centaines de mètres.
   const scan = (start: number, end: number) => {
     let bestIdx = start;
     let bestDist = Infinity;
-    for (let i = start; i < end; i++) {
-      const d = distanceMeters(position, track[i]);
-      if (d < bestDist) {
-        bestDist = d;
+    let bestRatio = 0;
+    const last = Math.max(start + 1, Math.min(end, track.length - 1));
+    for (let i = start; i < last; i++) {
+      const next = track[i + 1] ?? track[i]; // trace d'un seul point
+      const { distM, ratio } = projectOnSegment(position, track[i], next);
+      if (distM < bestDist) {
+        bestDist = distM;
         bestIdx = i;
+        bestRatio = ratio;
       }
     }
-    return { bestIdx, bestDist };
+    return { bestIdx, bestDist, bestRatio };
   };
 
   // Recherche fenêtrée autour du dernier point
   const WINDOW = 150;
   const lo = Math.max(0, searchFrom - WINDOW);
   const hi = Math.min(track.length, searchFrom + WINDOW);
-  let { bestIdx, bestDist } = scan(lo, hi);
+  let best = scan(lo, hi);
 
   // Re-calage complet si on semble avoir quitté la fenêtre
-  if (bestDist > OFF_TRACK_THRESHOLD_M) {
+  if (best.bestDist > OFF_TRACK_THRESHOLD_M) {
     const full = scan(0, track.length);
-    if (full.bestDist < bestDist) {
-      bestIdx = full.bestIdx;
-      bestDist = full.bestDist;
-    }
+    if (full.bestDist < best.bestDist) best = full;
   }
 
-  const currentCumDist = track[bestIdx].cumDist ?? 0;
+  const { bestIdx, bestDist, bestRatio } = best;
+  const fromKm = track[bestIdx].cumDist ?? 0;
+  const toKm = track[bestIdx + 1]?.cumDist ?? fromKm;
+  const currentCumDist = fromKm + bestRatio * (toKm - fromKm);
   const remainingKm = Math.max(0, totalKm - currentCumDist);
 
   return {
-    nearestIndex: bestIdx,
+    nearestIndex: bestRatio > 0.5 ? bestIdx + 1 : bestIdx,
     distanceToTrackM: bestDist,
     remainingKm,
     progressRatio: totalKm > 0 ? currentCumDist / totalKm : 0,

@@ -1,5 +1,6 @@
 // src/components/ProtectedRoute.tsx — redirige vers /login si non connecté.
 import { Navigate } from "react-router-dom";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
 export default function ProtectedRoute({
@@ -16,6 +17,7 @@ export default function ProtectedRoute({
       </div>
     );
   }
+  if (!isSupabaseConfigured) return <Navigate to="/" replace />;
   if (!session) return <Navigate to="/login" replace />;
   return children;
 }

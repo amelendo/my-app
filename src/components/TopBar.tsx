@@ -1,6 +1,7 @@
 // src/components/TopBar.tsx — barre supérieure : liens + état de connexion.
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 
 export default function TopBar() {
@@ -32,7 +33,7 @@ export default function TopBar() {
                 Déconnexion
               </Button>
             </>
-          ) : (
+          ) : isSupabaseConfigured && (
             <Link to="/login" className="hover:text-accent">
               Se connecter
             </Link>

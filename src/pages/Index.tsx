@@ -41,8 +41,12 @@ const Index = () => {
   const acceptRecovery = () => {
     if (!recover) return;
     setResumeInitial(recover.points);
-    if (recover.freeMode) setFreeRun(true);
-    // en mode trace, la trace de référence est restaurée par ailleurs
+    // Sortie libre, ou trace de référence introuvable : reprise sans trace.
+    // La trace importée reste sur le téléphone.
+    if (recover.freeMode || (!restoring && !currentTrack)) {
+      setCurrentTrack(null);
+      setFreeRun(true);
+    }
     setRecover(null);
   };
 
@@ -86,6 +90,7 @@ const Index = () => {
   const handleReset = () => {
     setCurrentTrack(null);
     setFreeRun(false);
+    setResumeInitial(undefined); // ne pas reprendre deux fois la même sortie
     void clearReferenceTrack();
   };
 
@@ -171,6 +176,7 @@ const Index = () => {
             {currentTrack && <TrackStats track={currentTrack} />}
 
             <MapView
+              key={currentTrack ? "trace" : "libre"}
               track={currentTrack ? currentTrack.points : EMPTY_POINTS}
               trackName={currentTrack ? currentTrack.name : "Sortie libre"}
               resumeInitial={resumeInitial}
