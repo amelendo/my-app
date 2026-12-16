@@ -10,6 +10,7 @@ import { RUNS_SYNCED_EVENT } from "@/lib/pendingRuns";
 import { useAuth } from "@/hooks/useAuth";
 import { exportToGpx } from "@/utils/exportGpx";
 import { toast } from "sonner";
+import { errorMessage } from "@/utils/errorMessage";
 
 function formatDuration(s: number | null): string {
   if (!s) return "—";
@@ -46,7 +47,7 @@ const Runs = () => {
       .catch((e) => console.warn("Sorties en attente illisibles :", e));
     listRuns()
       .then(setRuns)
-      .catch((e) => toast.error(e?.message ?? "Chargement impossible"))
+      .catch((e) => toast.error(errorMessage(e, "Chargement impossible")))
       .finally(() => setLoading(false));
   };
 
@@ -67,8 +68,8 @@ const Runs = () => {
         return;
       }
       exportToGpx(run.points, (name ?? "sortie").replace(/\s+/g, "_"));
-    } catch (e: any) {
-      toast.error(e?.message ?? "Export impossible");
+    } catch (e) {
+      toast.error(errorMessage(e, "Export impossible"));
     }
   };
 
@@ -78,8 +79,8 @@ const Runs = () => {
       await deleteRun(id);
       setRuns((r) => r.filter((x) => x.id !== id));
       toast.success("Sortie supprimée.");
-    } catch (e: any) {
-      toast.error(e?.message ?? "Suppression impossible");
+    } catch (e) {
+      toast.error(errorMessage(e, "Suppression impossible"));
     }
   };
 

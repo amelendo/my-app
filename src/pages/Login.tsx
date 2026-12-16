@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
+import { errorMessage } from "@/utils/errorMessage";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -34,8 +35,8 @@ const Login = () => {
         toast.success("Compte créé ! Vérifiez vos emails si demandé.");
         navigate("/");
       }
-    } catch (err: any) {
-      toast.error(err?.message ?? "Échec de l'authentification");
+    } catch (err) {
+      toast.error(errorMessage(err, "Échec de l'authentification"));
     } finally {
       setBusy(false);
     }

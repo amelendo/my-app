@@ -72,17 +72,17 @@ export function useTracker(onPosition?: (p: LivePosition) => void) {
   const segStartRef = useRef<number | null>(null); // début du segment courant
 
   const watchId = useRef<number | null>(null);
-  const wakeLock = useRef<any>(null);
+  const wakeLock = useRef<WakeLockSentinel | null>(null);
   const startTime = useRef<number | null>(null);
 
   /* ------------------- WAKE LOCK ------------------- */
   const requestWakeLock = async () => {
     try {
-      if ("wakeLock" in navigator && (navigator as any).wakeLock?.request) {
-        wakeLock.current = await (navigator as any).wakeLock.request("screen");
+      if ("wakeLock" in navigator) {
+        wakeLock.current = await navigator.wakeLock.request("screen");
         setWakeActive(true);
         // Le verrou peut être relâché par le système (écran éteint, onglet caché)
-        wakeLock.current.addEventListener?.("release", () => {
+        wakeLock.current.addEventListener("release", () => {
           setWakeActive(false);
         });
       }

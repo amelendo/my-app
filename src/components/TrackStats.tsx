@@ -27,7 +27,7 @@ const TrackStats = ({ track }: TrackStatsProps) => {
             <TrendingUp className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <p className="text-sm text-muted-foreground">Elevation Gain</p>
+            <p className="text-sm text-muted-foreground">Dénivelé +</p>
             <p className="text-2xl font-bold">{track.elevationGain} m</p>
           </div>
         </div>
@@ -39,7 +39,7 @@ const TrackStats = ({ track }: TrackStatsProps) => {
             <TrendingDown className="h-6 w-6 text-destructive" />
           </div>
           <div>
-            <p className="text-sm text-muted-foreground">Elevation Loss</p>
+            <p className="text-sm text-muted-foreground">Dénivelé −</p>
             <p className="text-2xl font-bold">{track.elevationLoss} m</p>
           </div>
         </div>
