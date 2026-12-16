@@ -18,20 +18,28 @@ IndexedDB via `idb`, PWA via `vite-plugin-pwa`. Hébergement Vercel. Node 22, np
 - `npm run check` : tout à la suite ; doit passer à la fin de chaque lot
 
 ## Où se trouve quoi
-- `src/hooks/useTracker.ts` : enregistrement GPS, filtres, pause, reprise
-- `src/components/MapView.tsx` : carte, écran de course, arrêt, téléchargement de zone
+- `src/core/` : logique sans React ni navigateur, entièrement testée
+  - `trackerEngine.ts` : filtres GPS, distance, D+, pauses, reprise
+  - `locationSource.ts` : source de positions (navigateur ; Android au lot 3)
+  - `elevation.ts` : dénivelé filtré, seuil de 3 m
+- `src/hooks/useTracker.ts` : relie source GPS, moteur, stockage et affichage
+- `src/hooks/useTrailMap.ts` : la carte Mapbox, seul fichier à la piloter (avec `prefetchTiles.ts`)
 - `src/hooks/useLivePosition.ts` : position affichée avant le départ
-- `src/lib/pendingRuns.ts` : envoi des sorties gardées sur le téléphone
+- `src/hooks/useRunSave.ts`, `src/lib/pendingRuns.ts` : fin de course et envoi des sorties
+- `src/components/MapView.tsx` : assemble l'écran de sortie
+- `src/components/race/` : écran de course ; `src/components/map/` : panneau de départ
 - `src/pages/Index.tsx` : accueil, import GPX, reprise d'une sortie interrompue
-- `src/lib/trackStore.ts` : stockage sur le téléphone (IndexedDB)
+- `src/lib/trackStore.ts` : stockage sur le téléphone (IndexedDB, version 4)
 - `src/lib/runs.ts`, `supabase/schema_1.sql` : sorties en ligne
-- `src/utils/` : lecture et export GPX, navigation, tuiles
+- `src/utils/` : lecture et export GPX, navigation, formats, tuiles
 - `docs/evolutions/` : feuille de route et tickets
 
 ## Règles de code
 - Import par alias `@/`. Pas de `any` : utilise `unknown` et un test de type.
 - Les calculs (distance, dénivelé, navigation) vont dans des fonctions pures testées,
   hors des composants React.
+- Aucun fichier de `src/` hors tests ne dépasse 300 lignes.
+- Le tracé en cours (`userPath`) est complété sur place : surveille `pointCount`, pas le tableau.
 - Une seule fonction de distance : `distanceMeters` dans `src/utils/navigation.ts`.
 - Unités dans le nom des variables : `distanceKm`, `durationS`, `gapM`.
 - Tout changement de structure IndexedDB augmente la version et conserve les données existantes.

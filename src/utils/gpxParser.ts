@@ -1,4 +1,6 @@
 // src/utils/gpxParser.ts
+import { addElevation, newElevationTotals } from "@/core/elevation";
+import { distanceMeters } from "@/utils/navigation";
 
 export interface TrackPoint {
   lat: number;
@@ -15,9 +17,6 @@ export interface GPXTrack {
   elevationGain: number; // m
   elevationLoss: number; // m
 }
-
-// 🔧 Seuil de filtrage du bruit d'altitude (en mètres)
-const ELEVATION_THRESHOLD = 3;
 
 /**
  * Parse un contenu GPX XML et renvoie un objet GPXTrack
@@ -63,52 +62,21 @@ export const parseGPX = (gpxContent: string): GPXTrack => {
   }
 
   // --- Calcul cumulatif distance / altitude ---
-  let distance = 0; // total (m)
-  let elevationGain = 0;
-  let elevationLoss = 0;
-  let elevationBuffer = 0;
-
-  // distance cumulée (en km) pour chaque point
+  let distanceM = 0;
+  const elevation = newElevationTotals();
   points[0].cumDist = 0;
 
   for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1];
-    const curr = points[i];
-
-    // 🌍 Distance en mètres via formule de Haversine
-    const R = 6371000;
-    const φ1 = (prev.lat * Math.PI) / 180;
-    const φ2 = (curr.lat * Math.PI) / 180;
-    const Δφ = ((curr.lat - prev.lat) * Math.PI) / 180;
-    const Δλ = ((curr.lon - prev.lon) * Math.PI) / 180;
-
-    const a =
-      Math.sin(Δφ / 2) ** 2 +
-      Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
-    const segmentDistance = R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
-
-    distance += segmentDistance;
-    curr.cumDist = distance / 1000; // converti en km pour chaque point
-
-    // ⛰️ Dénivelé positif / négatif (filtré)
-    if (prev.ele !== undefined && curr.ele !== undefined) {
-      elevationBuffer += curr.ele - prev.ele;
-
-      if (elevationBuffer > ELEVATION_THRESHOLD) {
-        elevationGain += elevationBuffer;
-        elevationBuffer = 0;
-      } else if (elevationBuffer < -ELEVATION_THRESHOLD) {
-        elevationLoss += Math.abs(elevationBuffer);
-        elevationBuffer = 0;
-      }
-    }
+    distanceM += distanceMeters(points[i - 1], points[i]);
+    points[i].cumDist = distanceM / 1000; // km
+    addElevation(elevation, points[i - 1].ele, points[i].ele);
   }
 
   return {
     name: trackName,
     points,
-    distance: Math.round((distance / 1000) * 100) / 100, // total km (2 décimales)
-    elevationGain: Math.round(elevationGain),
-    elevationLoss: Math.round(elevationLoss),
+    distance: Math.round((distanceM / 1000) * 100) / 100, // total km (2 décimales)
+    elevationGain: Math.round(elevation.gainM),
+    elevationLoss: Math.round(elevation.lossM),
   };
 };

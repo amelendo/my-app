@@ -1,5 +1,7 @@
 # Lot 2 : découper pour pouvoir évoluer
 
+**Fait. Ne pas refaire.** Gardé comme explication des choix.
+
 Aucun changement visible. **Dépend du** lot 1, dont les tests protègent ce découpage.
 
 ## 2-A Moteur de suivi hors de React

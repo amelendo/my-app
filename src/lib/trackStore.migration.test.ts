@@ -1,7 +1,7 @@
 import { openDB } from "idb";
 import { expect, it } from "vitest";
 
-it("conserve les données existantes lors du passage à la version 3", async () => {
+it("conserve les données existantes des anciennes versions", async () => {
   const old = await openDB("trail-tracker", 2, {
     upgrade(db) {
       db.createObjectStore("session", { keyPath: "id" });

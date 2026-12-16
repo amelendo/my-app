@@ -13,7 +13,6 @@ import {
   endSession,
 } from "@/lib/trackStore";
 import { toast } from "sonner";
-import type { TrackPoint as TP } from "@/utils/gpxParser";
 import heroImage from "@/assets/hero-trail.jpg";
 
 // Référence stable : évite de réinitialiser la carte à chaque rendu en mode libre
@@ -24,10 +23,10 @@ const Index = () => {
   const [freeRun, setFreeRun] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [recover, setRecover] = useState<{
-    points: TP[];
+    points: TrackPoint[];
     freeMode: boolean;
   } | null>(null);
-  const [resumeInitial, setResumeInitial] = useState<TP[] | undefined>();
+  const [resumeInitial, setResumeInitial] = useState<TrackPoint[] | undefined>();
 
   // Détecte une course interrompue (app tuée/suspendue) au lancement
   useEffect(() => {
@@ -176,7 +175,6 @@ const Index = () => {
             {currentTrack && <TrackStats track={currentTrack} />}
 
             <MapView
-              key={currentTrack ? "trace" : "libre"}
               track={currentTrack ? currentTrack.points : EMPTY_POINTS}
               trackName={currentTrack ? currentTrack.name : "Sortie libre"}
               resumeInitial={resumeInitial}
