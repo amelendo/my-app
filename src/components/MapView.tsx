@@ -6,9 +6,11 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import type { TrackPoint } from "@/utils/gpxParser";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Navigation, AlertTriangle, Download, X, Upload, Pause, Play, Map as MapIcon, Gauge, Square } from "lucide-react";
+import { Navigation, AlertTriangle, Download, X, Upload, Pause, Play, Map as MapIcon, Gauge, Square, LocateFixed, Route } from "lucide-react";
 import { exportToGpx } from "@/utils/exportGpx";
 import { useTracker } from "@/hooks/useTracker";
+import { useLivePosition, type LivePosition } from "@/hooks/useLivePosition";
+import { formatDistanceM } from "@/utils/formatDistance";
 import { computeNavInfo, type NavInfo } from "@/utils/navigation";
 import {
   prefetchArea,
@@ -23,6 +25,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { syncPendingRuns } from "@/lib/pendingRuns";
 import { addPendingRun, endSession } from "@/lib/trackStore";
+
+const PRECISE_M = 25; // au-delà, la position est annoncée comme approximative
+const FAR_M = 500; // au-delà, la carte se cadre seule sur vous ET la trace
 
 const MAP_STYLE = "mapbox://styles/mapbox/outdoors-v12";
 
@@ -40,8 +45,11 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
   const map = useRef<mapboxgl.Map | null>(null);
   const userMarker = useRef<mapboxgl.Marker | null>(null);
   const lastNearest = useRef(0);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const autoFramed = useRef(false);
+  const [follow, setFollow] = useState(true); // en course, la carte vous suit
 
-  const [currentPosition, setCurrentPosition] = useState<TrackPoint | null>(null);
+  const [currentPosition, setCurrentPosition] = useState<LivePosition | null>(null);
   const [nav, setNav] = useState<NavInfo | null>(null);
   const [prefetch, setPrefetch] = useState<{
     running: boolean;
@@ -68,6 +76,8 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
     resumeSession,
     getMovingMs,
   } = useTracker(setCurrentPosition);
+
+  const gpsStatus = useLivePosition(!isTracking, setCurrentPosition);
 
   const totalKm = useMemo(
     () => track[track.length - 1]?.cumDist ?? 0,
@@ -152,7 +162,15 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
       }
     });
 
-    return () => map.current?.remove();
+    // Dès qu'on déplace la carte à la main, elle arrête de suivre la position
+    map.current.on("dragstart", () => setFollow(false));
+
+    return () => {
+      map.current?.remove();
+      map.current = null;
+      userMarker.current = null; // il appartenait à la carte supprimée
+      autoFramed.current = false;
+    };
   }, [track, freeMode]);
 
   /* ---------------- UPDATE PATH ---------------- */
@@ -172,36 +190,87 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
     }
   }, [userPath]);
 
+  /* ---------------- CADRAGE ---------------- */
+  // Cadre la carte sur des points, hors de la zone cachée par le panneau.
+  const frame = (points: { lat: number; lon: number }[]) => {
+    const el = mapContainer.current;
+    if (!map.current || !el || points.length === 0) return;
+    const bounds = new mapboxgl.LngLatBounds();
+    points.forEach((p) => bounds.extend([p.lon, p.lat]));
+
+    const padding = { top: 40, bottom: 40, left: 40, right: 40 };
+    const panel = panelRef.current;
+    if (panel) {
+      // Téléphone : le panneau est au-dessus. Grand écran : il est à gauche.
+      if (el.clientWidth < 640) {
+        padding.top = Math.min(panel.offsetHeight + 40, el.clientHeight - 160);
+      } else {
+        padding.left = panel.offsetWidth + 50;
+      }
+    } else {
+      padding.top = 100; // écran de course : boutons en haut et en bas
+      padding.bottom = 170;
+    }
+    map.current.fitBounds(bounds, { padding, maxZoom: 15, duration: 800 });
+  };
+
+  const showMe = () => {
+    if (!currentPosition) return;
+    setFollow(true);
+    frame([currentPosition]);
+  };
+
+  const showBoth = () => {
+    setFollow(false);
+    frame(currentPosition ? [...track, currentPosition] : track);
+  };
+
   /* ---------------- MARKER + NAV ---------------- */
   useEffect(() => {
     if (!map.current || !currentPosition) return;
+    const { lat, lon, accuracyM } = currentPosition;
 
-    // Marqueur position
     if (!userMarker.current) {
       const el = document.createElement("div");
+      el.setAttribute("aria-label", "Votre position");
       el.style.cssText =
-        "width:16px;height:16px;border-radius:50%;background:#2f80ed;border:3px solid white;box-shadow:0 0 10px rgba(47,128,237,0.7)";
+        "width:20px;height:20px;border-radius:50%;border:3px solid white;box-shadow:0 0 10px rgba(47,128,237,0.7)";
       userMarker.current = new mapboxgl.Marker(el)
-        .setLngLat([currentPosition.lon, currentPosition.lat])
+        .setLngLat([lon, lat])
         .addTo(map.current);
     } else {
-      userMarker.current.setLngLat([currentPosition.lon, currentPosition.lat]);
+      userMarker.current.setLngLat([lon, lat]);
+    }
+    // Gris tant que la position n'est qu'approximative
+    userMarker.current.getElement().style.background =
+      accuracyM > PRECISE_M ? "#64748b" : "#2f80ed";
+
+    // Distance à la trace, distance restante, hors-trace
+    const info = freeMode
+      ? null
+      : computeNavInfo({ lat, lon }, track, lastNearest.current);
+    // Imprécis, l'écart n'a de sens que s'il dépasse la marge d'erreur
+    if (info && (accuracyM <= PRECISE_M || info.distanceToTrackM > accuracyM)) {
+      lastNearest.current = info.nearestIndex;
+      setNav(info);
     }
 
-    map.current.easeTo({
-      center: [currentPosition.lon, currentPosition.lat],
-      duration: 500,
-    });
-
-    // Navigation : distance restante + hors-trace (seulement avec une trace)
-    if (!freeMode) {
-      const info = computeNavInfo(currentPosition, track, lastNearest.current);
-      if (info) {
-        lastNearest.current = info.nearestIndex;
-        setNav(info);
+    if (isTracking) {
+      if (follow) {
+        map.current.easeTo({
+          center: [lon, lat],
+          zoom: Math.max(map.current.getZoom(), 14),
+          duration: 500,
+        });
+      }
+    } else if (!autoFramed.current) {
+      // Une seule fois, pour ne pas gêner ensuite l'exploration de la carte
+      autoFramed.current = true;
+      if (info && info.distanceToTrackM > FAR_M) {
+        frame([...track, currentPosition]);
       }
     }
-  }, [currentPosition, track, freeMode]);
+  }, [currentPosition, track, freeMode, isTracking, follow]);
 
   /* ---------------- MODE COURSE (plein écran CSS) ---------------- */
   // On n'utilise plus le Fullscreen API du navigateur : Android l'annule au
@@ -238,6 +307,7 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
     startedAtRef.current = Date.now();
     startTracking(freeMode);
     setRaceMode(true);
+    setFollow(true);
     setView("data");
     toast.info("Gardez l'écran allumé pour un suivi continu.", {
       duration: 5000,
@@ -642,7 +712,7 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
 
               {!freeMode && nav?.offTrack && (
                 <p className="text-center text-red-400 font-medium -mt-2">
-                  ⚠ Hors trace ({Math.round(nav.distanceToTrackM)} m)
+                  ⚠ Hors trace ({formatDistanceM(nav.distanceToTrackM)})
                 </p>
               )}
 
@@ -704,9 +774,42 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
             </button>
           )}
 
+          {raceMode && view === "map" && (
+            <div className="absolute bottom-6 inset-x-4 z-10 space-y-2">
+              {(!freeMode && nav?.offTrack) || !currentPosition ? (
+                <p className="rounded-xl bg-red-600 text-white px-4 py-3 text-center font-semibold shadow-lg">
+                  {currentPosition && nav
+                    ? `⚠ Hors trace (${formatDistanceM(nav.distanceToTrackM)})`
+                    : "Recherche de votre position…"}
+                </p>
+              ) : null}
+              <div className="flex gap-2">
+                <button
+                  onClick={showMe}
+                  disabled={!currentPosition}
+                  className="flex-1 flex items-center justify-center gap-2 rounded-full bg-[#0f172a] text-white px-4 py-3 font-semibold shadow-lg disabled:opacity-50"
+                >
+                  <LocateFixed className="h-5 w-5" />
+                  Ma position
+                </button>
+                {!freeMode && (
+                  <button
+                    onClick={showBoth}
+                    className="flex-1 flex items-center justify-center gap-2 rounded-full bg-[#0f172a] text-white px-4 py-3 font-semibold shadow-lg"
+                  >
+                    <Route className="h-5 w-5" />
+                    Voir tout
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Avant le départ : carte de contrôle complète */}
           {!raceMode && (
-          <div className="absolute top-4 left-4 z-10 w-64 sm:w-72 max-w-[calc(100%-2rem)]">
+          <div
+            ref={panelRef}
+            className="absolute top-4 left-4 z-10 w-64 sm:w-72 max-w-[calc(100%-2rem)]">
             <Card className="p-4 bg-card/95 space-y-2.5">
               <h3 className="font-semibold text-sm">
                 {freeMode ? "Sortie libre" : trackName}
@@ -721,6 +824,50 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
                 <Navigation className="h-4 w-4 mr-2" />
                 {isTracking ? "Stop" : "Start"}
               </Button>
+
+              {!isTracking && (
+                <div className="space-y-1.5">
+                  <p className="text-sm" role="status">
+                    {gpsStatus === "denied"
+                      ? "Localisation refusée. Autorisez-la dans les réglages du navigateur."
+                      : gpsStatus === "unavailable"
+                      ? "Position introuvable. Vérifiez que la localisation du téléphone est activée."
+                      : !currentPosition
+                      ? "Recherche de votre position…"
+                      : !freeMode && nav?.offTrack
+                      ? `Vous êtes à ${formatDistanceM(nav.distanceToTrackM)} de la trace`
+                      : !freeMode && nav
+                      ? "Vous êtes sur la trace"
+                      : "Position trouvée"}
+                    {gpsStatus === "ok" &&
+                      currentPosition &&
+                      currentPosition.accuracyM > PRECISE_M &&
+                      ` (à ${formatDistanceM(currentPosition.accuracyM)} près)`}
+                  </p>
+                  {currentPosition && (
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="flex-1 px-2"
+                        onClick={showMe}
+                      >
+                        Ma position
+                      </Button>
+                      {!freeMode && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="flex-1 px-2"
+                          onClick={showBoth}
+                        >
+                          Voir tout
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {isTracking && (
                 <Button
@@ -911,7 +1058,7 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
                 <div className="flex items-center gap-1.5 rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Hors trace ({Math.round(nav.distanceToTrackM)} m)
+                    Hors trace ({formatDistanceM(nav.distanceToTrackM)})
                   </span>
                 </div>
               )}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { TrackPoint } from "@/utils/gpxParser";
+import type { LivePosition } from "@/hooks/useLivePosition";
 import { savePath, endSession, beginSession, loadPath as loadStoredPath } from "@/lib/trackStore";
 
 /* ------------------- Constantes ------------------- */
@@ -42,7 +43,9 @@ function isPlausibleMove(from: TrackPoint, to: TrackPoint): boolean {
 }
 
 /* ------------------- Hook principal ------------------- */
-export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
+/** `onPosition` sert à l'affichage : il reçoit aussi les positions imprécises
+ *  ou en pause, qui ne sont pas enregistrées. */
+export function useTracker(onPosition?: (p: LivePosition) => void) {
   const [isTracking, setIsTracking] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [wakeActive, setWakeActive] = useState(false); // écran maintenu allumé
@@ -102,12 +105,17 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
 
   /* ------------------- GPS ------------------- */
   const handlePosition = (pos: GeolocationPosition) => {
-    if (pausedRef.current) return; // en pause : on n'enregistre rien
-
     const { latitude, longitude, altitude, accuracy } = pos.coords;
+    const shown = { lat: latitude, lon: longitude, accuracyM: accuracy };
+
+    if (pausedRef.current) {
+      onPosition?.(shown); // en pause : on affiche, on n'enregistre rien
+      return;
+    }
 
     // Filtre précision, avec alerte si le signal reste faible
     if (accuracy > ACCURACY_MAX_M) {
+      onPosition?.(shown);
       weakStreakRef.current += 1;
       if (weakStreakRef.current === WEAK_SIGNAL_STREAK) {
         toast.warning("Signal GPS faible — position peu fiable");
@@ -198,7 +206,7 @@ export function useTracker(setCurrentPosition?: (p: TrackPoint) => void) {
     if (hours > 0) setAvgSpeed(distanceKmRef.current / hours);
 
     // Marqueur temps réel
-    setCurrentPosition?.(point);
+    onPosition?.({ lat: point.lat, lon: point.lon, accuracyM: accuracy });
 
     // Commit d'état (React 18 batch ces updates automatiquement)
     setUserPath(pathRef.current);

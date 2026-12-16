@@ -8,14 +8,18 @@ vi.mock("mapbox-gl", () => {
     on() {}
     getSource() {}
     easeTo() {}
+    getZoom() { return 13; }
+    fitBounds() {}
     resize() {}
     remove() {}
   }
   class Marker {
+    constructor(private el: HTMLElement) {}
+    getElement() { return this.el; }
     setLngLat() { return this; }
     addTo() { return this; }
   }
-  return { default: { Map: FakeMap, Marker, NavigationControl: class {} } };
+  return { default: { Map: FakeMap, Marker, NavigationControl: class {}, LngLatBounds: class { extend() {} } } };
 });
 vi.mock("mapbox-gl/dist/mapbox-gl.css", () => ({}));
 vi.mock("@/components/ElevationProfile", () => ({ default: () => null }));
@@ -56,7 +60,7 @@ it("reprend une sortie libre interrompue", async () => {
   await savePath(pts);
   render(<Index />);
   fireEvent.click(await screen.findByText("Reprendre la sortie"));
-  await waitFor(() => expect(navigator.geolocation.watchPosition).toHaveBeenCalled());
+  expect(await screen.findByText("Stop")).toBeTruthy(); // écran de course affiché
 });
 
 // LOT 1-B
@@ -69,7 +73,7 @@ it("reprend une sortie interrompue quand une trace GPX est chargée", async () =
   render(<Index />);
   await screen.findAllByText("Faron"); // la trace est déjà restaurée à l'écran
   fireEvent.click(await screen.findByText("Reprendre la sortie"));
-  await waitFor(() => expect(navigator.geolocation.watchPosition).toHaveBeenCalled());
+  expect(await screen.findByText("Stop")).toBeTruthy(); // écran de course affiché
 });
 
 // Démarre une sortie libre de 20 points, connecté à un compte.

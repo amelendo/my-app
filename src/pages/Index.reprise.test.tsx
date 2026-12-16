@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { installFakeGps, METER } from "@/test/fakeGps";
 
@@ -8,14 +8,18 @@ vi.mock("mapbox-gl", () => {
     on() {}
     getSource() {}
     easeTo() {}
+    getZoom() { return 13; }
+    fitBounds() {}
     resize() {}
     remove() {}
   }
   class Marker {
+    constructor(private el: HTMLElement) {}
+    getElement() { return this.el; }
     setLngLat() { return this; }
     addTo() { return this; }
   }
-  return { default: { Map: FakeMap, Marker, NavigationControl: class {} } };
+  return { default: { Map: FakeMap, Marker, NavigationControl: class {}, LngLatBounds: class { extend() {} } } };
 });
 vi.mock("mapbox-gl/dist/mapbox-gl.css", () => ({}));
 vi.mock("@/components/ElevationProfile", () => ({ default: () => null }));
@@ -59,9 +63,7 @@ it("reprend en sortie libre même si une trace GPX est chargée", async () => {
   render(<Index />);
   await screen.findAllByText("Faron");
   fireEvent.click(await screen.findByText("Reprendre la sortie"));
-  await waitFor(() =>
-    expect(navigator.geolocation.watchPosition).toHaveBeenCalledTimes(1)
-  );
+  expect(await screen.findByText("Stop")).toBeTruthy(); // écran de course affiché
   expect(screen.getByRole("heading", { name: "Sortie libre", level: 2 })).toBeTruthy();
   expect((await getActiveSession())?.freeMode).toBe(true);
   expect(await loadReferenceTrack()).not.toBeNull(); // la trace reste gardée

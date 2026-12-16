@@ -2,23 +2,24 @@ import { vi } from "vitest";
 
 /** Faux GPS : installe navigator.geolocation et permet d'émettre des positions. */
 export function installFakeGps() {
-  let onPosition: PositionCallback | null = null;
+  const watches = new Map<number, PositionCallback>();
+  let nextId = 1;
   Object.defineProperty(navigator, "geolocation", {
     configurable: true,
     value: {
       watchPosition: vi.fn((cb: PositionCallback) => {
-        onPosition = cb;
-        return 1;
+        watches.set(nextId, cb);
+        return nextId++;
       }),
-      clearWatch: vi.fn(() => {
-        onPosition = null;
+      clearWatch: vi.fn((id: number) => {
+        watches.delete(id);
       }),
       getCurrentPosition: vi.fn(),
     },
   });
   return {
     emit(lat: number, lon: number, opts: { ele?: number; t?: number; accuracy?: number } = {}) {
-      onPosition?.({
+      const position = {
         coords: {
           latitude: lat,
           longitude: lon,
@@ -26,7 +27,8 @@ export function installFakeGps() {
           accuracy: opts.accuracy ?? 5,
         },
         timestamp: opts.t ?? Date.now(),
-      } as GeolocationPosition);
+      } as GeolocationPosition;
+      [...watches.values()].forEach((cb) => cb(position));
     },
   };
 }
