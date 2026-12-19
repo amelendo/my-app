@@ -123,8 +123,18 @@ function addPlannerSources(map: mapboxgl.Map): void {
       type: "circle",
       source: WAYPOINTS_SOURCE,
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 11, 4, 15, 7],
-        "circle-color": "#ffffff",
+        "circle-radius": [
+          "case",
+          ["==", ["get", "selected"], true],
+          ["interpolate", ["linear"], ["zoom"], 11, 6, 15, 10],
+          ["interpolate", ["linear"], ["zoom"], 11, 4, 15, 7],
+        ],
+        "circle-color": [
+          "case",
+          ["==", ["get", "selected"], true],
+          "#ff5a1f",
+          "#ffffff",
+        ],
         "circle-stroke-color": "#ff5a1f",
         "circle-stroke-width": 3,
       },
@@ -179,7 +189,12 @@ export function setPlannerRouteData(
 
 export function setPlannerWaypointsData(
   map: mapboxgl.Map,
-  waypoints: SnapPoint[]
+  waypoints: SnapPoint[],
+  selectedIndex?: number | null
 ): void {
-  setData(map, WAYPOINTS_SOURCE, waypointsGeoJson(waypoints));
+  setData(
+    map,
+    WAYPOINTS_SOURCE,
+    waypointsGeoJson(waypoints, selectedIndex)
+  );
 }

@@ -325,3 +325,135 @@ it("enregistre le D+ et les altitudes dans le parcours, le GPX et la trace", asy
   expect(track?.elevationGain).toBe(30);
   expect(track?.points[0].ele).toBe(1000);
 });
+
+const line: TrailWay = {
+  id: "ligne-1",
+  kind: "official",
+  name: "GR ligne",
+  points: [at(0), at(100), at(200), at(300), at(400)],
+  access: "open",
+  lowTraffic: false,
+};
+
+it("annule et rétablit les modifications du tracé, y compris Effacer", async () => {
+  fetchTrailNetwork.mockResolvedValue([line]);
+  renderPage();
+  await screen.findByText("1 sentier chargé");
+  clickMap(at(20));
+  clickMap(at(120));
+  clickMap(at(220));
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Point 2 : Étape 2" })
+  ).toBeTruthy();
+
+  const undo = screen.getByRole("button", {
+    name: "Annuler",
+  }) as HTMLButtonElement;
+  const redo = screen.getByRole("button", {
+    name: "Rétablir",
+  }) as HTMLButtonElement;
+  expect(undo.disabled).toBe(false);
+  expect(redo.disabled).toBe(true);
+
+  fireEvent.click(undo);
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+  expect(redo.disabled).toBe(false);
+  fireEvent.click(undo);
+  expect(await screen.findByText("Construisez votre parcours")).toBeTruthy();
+  expect(undo.disabled).toBe(true);
+
+  fireEvent.click(redo);
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+  fireEvent.click(redo);
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Effacer" }));
+  expect(await screen.findByText("Construisez votre parcours")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
+  expect(await screen.findByText("Construisez votre parcours")).toBeTruthy();
+});
+
+it("supprime un point d'étape intermédiaire et recalcule le tracé", async () => {
+  fetchTrailNetwork.mockResolvedValue([line]);
+  renderPage();
+  await screen.findByText("1 sentier chargé");
+  clickMap(at(20));
+  clickMap(at(150));
+  clickMap(at(300));
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Point 2 : Étape 2" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Supprimer le point 2" })
+  );
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Point 2 : Arrivée" })
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Point 2 : Étape 2" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Point 2 : Étape 2" })
+  ).toBeTruthy();
+});
+
+it("ferme la boucle, inverse le sens et crée un aller-retour", async () => {
+  fetchTrailNetwork.mockResolvedValue([line]);
+  renderPage();
+  await screen.findByText("1 sentier chargé");
+  clickMap(at(20));
+  clickMap(at(220));
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+
+  const close = screen.getByRole("button", {
+    name: "Fermer la boucle",
+  }) as HTMLButtonElement;
+  const round = screen.getByRole("button", {
+    name: "Aller-retour",
+  }) as HTMLButtonElement;
+  const reverse = screen.getByRole("button", {
+    name: "Inverser le sens",
+  }) as HTMLButtonElement;
+  expect(close.disabled).toBe(false);
+  expect(round.disabled).toBe(false);
+  expect(reverse.disabled).toBe(false);
+
+  fireEvent.click(close);
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Point 3 : Retour" })).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "Fermer la boucle" }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: "Aller-retour" }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: "Inverser le sens" }) as HTMLButtonElement)
+      .disabled
+  ).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Inverser le sens" }));
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Point 1 : Départ" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "Fermer la boucle" }) as HTMLButtonElement)
+      .disabled
+  ).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Aller-retour" }));
+  expect(await screen.findByText("Portions du parcours (2)")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Point 3 : Retour" })).toBeTruthy();
+  expect(screen.getByText("0,4 km")).toBeTruthy();
+});

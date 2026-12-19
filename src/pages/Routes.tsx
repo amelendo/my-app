@@ -1,27 +1,20 @@
 // Atelier de création de parcours : carte de sentiers, contrôle qualité,
 // signalements par portion et bibliothèque locale des parcours.
 import { useMemo, useState } from "react";
-import {
-  Library,
-  MapPinned,
-  Pencil,
-  Route as RouteIcon,
-  Trash2,
-  Undo2,
-} from "lucide-react";
-import PieceList, { RouteLegend } from "@/components/planner/PieceList";
+import { Library, MapPinned, Pencil } from "lucide-react";
+import PieceList from "@/components/planner/PieceList";
+import PlannerEditPanel from "@/components/planner/PlannerEditPanel";
 import PlannerMap from "@/components/planner/PlannerMap";
 import RouteLibrary from "@/components/planner/RouteLibrary";
 import RouteQualityPanel from "@/components/planner/RouteQualityPanel";
 import RouteStatsBar from "@/components/planner/RouteStatsBar";
-import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import type { LatLon } from "@/core/geoLines";
 import type { SavedRoute } from "@/core/routeDraft";
 import { flattenLegs } from "@/core/routeRouter";
 import { routePointsFromPieces, type RouteElevation } from "@/core/routeStats";
 import { useMapPrefs } from "@/hooks/useMapPrefs";
+import { usePlannerShortcuts } from "@/hooks/usePlannerShortcuts";
 import { useRouteElevation } from "@/hooks/useRouteElevation";
 import { useRoutePlanner } from "@/hooks/useRoutePlanner";
 
@@ -43,6 +36,7 @@ export default function Routes() {
   );
   const planner = useRoutePlanner();
   const { draft, pieces, quality } = planner;
+  usePlannerShortcuts(planner.undo, planner.redo);
   const trailPoints = useMemo(() => routePointsFromPieces(pieces), [pieces]);
   const elevation = useRouteElevation(trailPoints);
   const elevationSnapshot: RouteElevation | null =
@@ -160,52 +154,7 @@ export default function Routes() {
             }}
           />
 
-          <Card className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="flex items-center gap-1.5 text-sm font-semibold">
-                  <RouteIcon className="h-4 w-4 text-accent-ink" />
-                  Sentiers et portions
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {draft.waypoints.length} point
-                  {draft.waypoints.length > 1 ? "s" : ""} d'étape posé
-                  {draft.waypoints.length > 1 ? "s" : ""} · cliquez sur la carte
-                  pour poursuivre le tracé
-                </p>
-              </div>
-              <div className="flex gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-9 text-xs"
-                  disabled={draft.waypoints.length === 0}
-                  onClick={planner.undoLast}
-                >
-                  <Undo2 className="h-3.5 w-3.5" />
-                  Dernier point
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-9 text-xs text-muted-foreground"
-                  disabled={draft.waypoints.length === 0}
-                  onClick={handleClearRoute}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Effacer
-                </Button>
-              </div>
-            </div>
-            <RouteLegend />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Cliquez près d'un sentier pour y accrocher un point d'étape : le
-              parcours relie les points en suivant le réseau connu. Un point
-              d'accrochage doit être à moins de 60 m d'un sentier.
-            </p>
-          </Card>
+          <PlannerEditPanel planner={planner} onClear={handleClearRoute} />
 
           <RouteQualityPanel
             quality={quality}

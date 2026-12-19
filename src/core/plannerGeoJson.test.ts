@@ -70,3 +70,12 @@ it("convertit les points d'accrochage", () => {
   });
   expect(fc.features[0].properties).toEqual({ index: 0 });
 });
+
+it("marque le point d'étape sélectionné", () => {
+  const wp = { point: pt } as SnapPoint;
+  const wp2 = { point: pt2 } as SnapPoint;
+  const fc = waypointsGeoJson([wp, wp2], 1);
+  expect(fc.features[0].properties).toEqual({ index: 0, selected: false });
+  expect(fc.features[1].properties).toEqual({ index: 1, selected: true });
+  expect(waypointsGeoJson([wp]).features[0].properties).toEqual({ index: 0 });
+});

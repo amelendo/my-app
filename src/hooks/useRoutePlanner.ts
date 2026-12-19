@@ -20,6 +20,7 @@ import {
 } from "@/core/routeRouter";
 import { usePlannerActions } from "@/hooks/usePlannerActions";
 import { usePlannerDraftPersistence } from "@/hooks/usePlannerDraftPersistence";
+import { snapshotOf, usePlannerEdits } from "@/hooks/usePlannerEdits";
 import { useTrailNetwork } from "@/hooks/useTrailNetwork";
 
 export function useRoutePlanner() {
@@ -33,6 +34,12 @@ export function useRoutePlanner() {
     networkError,
     loadNetwork,
   } = useTrailNetwork();
+  const edits = usePlannerEdits({
+    draft,
+    setDraft,
+    graph,
+    setSelectedIndex,
+  });
 
   const pieces = useMemo(() => flattenLegs(draft.legs), [draft.legs]);
   const quality = useMemo(
@@ -60,12 +67,12 @@ export function useRoutePlanner() {
       }
       const prev = draft.waypoints[draft.waypoints.length - 1];
       if (!prev) {
-        setDraft((d) => ({
-          ...d,
+        setDraft({
+          ...draft,
           waypoints: [snapped],
           elevation: undefined,
           updatedAt: Date.now(),
-        }));
+        });
         return true;
       }
       const leg = routeAlongNetwork(graph, prev, snapped);
@@ -77,47 +84,50 @@ export function useRoutePlanner() {
         toast.info("Ce point est au même endroit que le précédent.");
         return false;
       }
-      setDraft((d) => {
-        const legs = [...d.legs, leg];
-        return {
-          ...d,
-          waypoints: [...d.waypoints, snapped],
-          legs,
-          reviews: normalizeReviews(d.reviews, flattenLegs(legs).length),
-          elevation: undefined,
-          status: "draft",
-          proposedAt: undefined,
-          updatedAt: Date.now(),
-        };
-      });
-      return true;
-    },
-    [draft.waypoints, graph, networkWays.length]
-  );
-
-  const undoLast = useCallback(() => {
-    setDraft((d) => {
-      if (d.waypoints.length === 0) return d;
-      const waypoints = d.waypoints.slice(0, -1);
-      const legs = d.legs.slice(0, Math.max(0, waypoints.length - 1));
-      return {
-        ...d,
-        waypoints,
+      edits.record(snapshotOf(draft));
+      const legs = [...draft.legs, leg];
+      setDraft({
+        ...draft,
+        waypoints: [...draft.waypoints, snapped],
         legs,
-        reviews: normalizeReviews(d.reviews, flattenLegs(legs).length),
+        reviews: normalizeReviews(draft.reviews, flattenLegs(legs).length),
         elevation: undefined,
         status: "draft",
         proposedAt: undefined,
         updatedAt: Date.now(),
-      };
+      });
+      return true;
+    },
+    [draft, edits, graph, networkWays.length]
+  );
+
+  const undoLast = useCallback(() => {
+    if (draft.waypoints.length === 0) return;
+    edits.record(snapshotOf(draft));
+    const waypoints = draft.waypoints.slice(0, -1);
+    const legs = draft.legs.slice(0, Math.max(0, waypoints.length - 1));
+    setDraft({
+      ...draft,
+      waypoints,
+      legs,
+      reviews: normalizeReviews(draft.reviews, flattenLegs(legs).length),
+      elevation: undefined,
+      status: "draft",
+      proposedAt: undefined,
+      updatedAt: Date.now(),
     });
     setSelectedIndex(null);
-  }, []);
+  }, [draft, edits]);
 
   const clearRoute = useCallback(() => {
-    setDraft((d) => newPlannerDraft(d.name));
+    const hasContent =
+      draft.waypoints.length > 0 ||
+      draft.legs.length > 0 ||
+      draft.reviews.length > 0;
+    if (hasContent) edits.record(snapshotOf(draft));
+    setDraft(newPlannerDraft(draft.name));
     setSelectedIndex(null);
-  }, []);
+  }, [draft, edits]);
 
   const updateReview = useCallback(
     (index: number, flag: keyof PieceReview, value: boolean) => {
@@ -151,10 +161,14 @@ export function useRoutePlanner() {
     }));
   }, []);
 
-  const loadSavedRoute = useCallback((route: SavedRoute) => {
-    setDraft(toPlannerDraft(route));
-    setSelectedIndex(null);
-  }, []);
+  const loadSavedRoute = useCallback(
+    (route: SavedRoute) => {
+      setDraft(toPlannerDraft(route));
+      setSelectedIndex(null);
+      edits.resetHistory();
+    },
+    [edits]
+  );
 
   return {
     draft,
@@ -173,6 +187,17 @@ export function useRoutePlanner() {
     updateReview,
     resetPieceReview,
     loadSavedRoute,
+    canUndo: edits.canUndo,
+    canRedo: edits.canRedo,
+    canCloseLoop: edits.canCloseLoop,
+    canOutAndBack: edits.canOutAndBack,
+    canReverse: edits.canReverse,
+    undo: edits.undo,
+    redo: edits.redo,
+    removePoint: edits.removePoint,
+    closeLoop: edits.closeLoop,
+    makeOutAndBack: edits.makeOutAndBack,
+    reverseDirection: edits.reverseDirection,
     ...actions,
   };
 }
