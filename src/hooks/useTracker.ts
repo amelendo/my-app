@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  createBrowserLocationSource,
+  createLocationSource,
+  isLocationSupported,
   type LocationError,
   type LocationFix,
 } from "@/core/locationSource";
@@ -40,7 +41,7 @@ export function useTracker(onPosition?: (p: LivePosition) => void) {
   const activeRef = useRef(false);
   const lastSavedRef = useRef(0);
   const [source] = useState(() =>
-    createBrowserLocationSource({ timeout: 10000, maximumAge: 1000 })
+    createLocationSource({ timeout: 10000, maximumAge: 1000 })
   );
   const wakeActive = useWakeLock(isTracking && !isPaused);
 
@@ -90,7 +91,7 @@ export function useTracker(onPosition?: (p: LivePosition) => void) {
 
   /* ------------------- Commandes ------------------- */
   const launch = (state: engine.TrackerState, freeMode: boolean) => {
-    if (!navigator.geolocation) {
+    if (!isLocationSupported()) {
       toast.error("Géolocalisation non supportée par ce navigateur");
       return;
     }

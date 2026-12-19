@@ -4,6 +4,7 @@ import { Download, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePrefetch, zoomsFor } from "@/hooks/usePrefetch";
 import { MAP_STYLE } from "@/hooks/useTrailMap";
+import { cn } from "@/lib/utils";
 import type { TrackPoint } from "@/utils/gpxParser";
 import { estimateBounds, type Bounds } from "@/utils/prefetchTiles";
 import { toast } from "sonner";
@@ -27,20 +28,20 @@ const OfflinePanel = ({ track, position, getBounds }: OfflinePanelProps) => {
     const { done, total } = prefetch.progress;
     const percent = total ? Math.round((done / total) * 100) : 0;
     return (
-      <div className="space-y-1">
-        <div className="flex items-center justify-between text-sm">
+      <div className="space-y-1.5 rounded-xl border border-border/70 bg-muted/30 p-2.5">
+        <div className="flex items-center justify-between text-xs font-medium">
           <span>Téléchargement… {total ? `${percent}%` : ""}</span>
           <button
             onClick={prefetch.cancel}
-            className="text-muted-foreground hover:text-destructive"
+            className="rounded-full p-0.5 text-muted-foreground hover:text-destructive"
             aria-label="Annuler"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div className="h-1.5 w-full rounded bg-muted overflow-hidden">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <div
-            className="h-full bg-accent transition-all"
+            className="h-full rounded-full bg-gradient-to-r from-accent to-amber-300 transition-all"
             style={{ width: `${percent}%` }}
           />
         </div>
@@ -63,58 +64,61 @@ const OfflinePanel = ({ track, position, getBounds }: OfflinePanelProps) => {
   const estimate = zone && estimateBounds(zone, zoomsFor(hiRes));
 
   return (
-    <>
-      <div className="space-y-1.5">
-        {freeMode && (
-          <div className="flex items-center gap-1">
-            <span className="text-sm text-muted-foreground mr-1">Rayon</span>
-            {RADII_KM.map((r) => (
-              <button
-                key={r}
-                onClick={() => setRadiusKm(r)}
-                className={`flex-1 rounded px-1 py-1 text-sm whitespace-nowrap border transition-colors ${
-                  radiusKm === r
-                    ? "bg-accent text-accent-foreground border-accent"
-                    : "border-border hover:bg-muted"
-                }`}
-              >
-                {r} km
-              </button>
-            ))}
-          </div>
-        )}
-        <Button
-          size="sm"
-          variant="outline"
-          className="w-full"
-          onClick={() =>
-            void (freeMode
-              ? prefetch.downloadAround(position, radiusKm)
-              : prefetch.downloadTrack(track))
-          }
-        >
-          <Download className="h-4 w-4 mr-2" />
-          Carte hors-ligne
-        </Button>
-      </div>
+    <section className="space-y-2 rounded-xl border border-border/70 bg-muted/30 p-2.5">
+      {freeMode && (
+        <div className="flex items-center gap-1.5">
+          <span className="mr-0.5 text-xs font-medium text-muted-foreground">
+            Rayon
+          </span>
+          {RADII_KM.map((r) => (
+            <button
+              key={r}
+              type="button"
+              aria-pressed={radiusKm === r}
+              onClick={() => setRadiusKm(r)}
+              className={cn(
+                "flex-1 whitespace-nowrap rounded-lg border px-1.5 py-1.5 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                radiusKm === r
+                  ? "border-accent bg-accent text-accent-foreground shadow-soft"
+                  : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              {r} km
+            </button>
+          ))}
+        </div>
+      )}
+      <Button
+        size="sm"
+        variant="outline"
+        className="w-full justify-start"
+        onClick={() =>
+          void (freeMode
+            ? prefetch.downloadAround(position, radiusKm)
+            : prefetch.downloadTrack(track))
+        }
+      >
+        <Download className="h-4 w-4 text-accent-ink" />
+        Carte hors-ligne
+      </Button>
 
       {!estimate ? (
         <Button
           size="sm"
           variant="outline"
-          className="w-full"
+          className="w-full justify-start"
           onClick={openZone}
         >
-          <Download className="h-4 w-4 mr-2" />
+          <Download className="h-4 w-4 text-accent-ink" />
           Zone visible
         </Button>
       ) : (
-        <div className="space-y-2 rounded-md border border-border p-2">
-          <p className="text-sm">
+        <div className="space-y-2 rounded-xl border border-border bg-card p-2.5 animate-fade-in">
+          <p className="text-xs">
             ≈ <b>{estimate.tiles}</b> tuiles · <b>~{estimate.megabytes} Mo</b> ·
             ~{estimate.minutes} min
           </p>
-          <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+          <label className="flex cursor-pointer items-center gap-2 text-xs">
             <input
               type="checkbox"
               checked={hiRes}
@@ -126,11 +130,11 @@ const OfflinePanel = ({ track, position, getBounds }: OfflinePanelProps) => {
             Haute résolution (zoom 16)
           </label>
           {estimate.tiles > 3000 && (
-            <p className="text-sm text-destructive">
+            <p className="text-xs text-destructive">
               Zone volumineuse : une partie pourrait être purgée du cache.
             </p>
           )}
-          <div className="flex gap-2">
+          <div className="flex gap-1.5">
             <Button size="sm" className="flex-1" onClick={downloadZone}>
               Télécharger
             </Button>
@@ -140,7 +144,7 @@ const OfflinePanel = ({ track, position, getBounds }: OfflinePanelProps) => {
           </div>
         </div>
       )}
-    </>
+    </section>
   );
 };
 

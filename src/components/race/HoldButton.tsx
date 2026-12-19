@@ -50,11 +50,12 @@ const HoldButton = ({ onHold, icon, label }: HoldButtonProps) => {
       onPointerCancel={cancel}
       onContextMenu={(e) => e.preventDefault()} // menu d'appui long de Chrome
       style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none" }}
-      className="relative h-[clamp(5rem,13vh,7rem)] rounded-2xl bg-red-600/90 overflow-hidden flex flex-col items-center justify-center gap-1.5 font-semibold select-none touch-none"
+      className="relative h-[clamp(5rem,13vh,7rem)] touch-none select-none overflow-hidden rounded-3xl border border-white/10 bg-destructive/90 flex flex-col items-center justify-center gap-1.5 font-semibold shadow-lift transition-transform active:scale-[0.99]"
     >
       <span
-        className="absolute inset-0 bg-red-500 origin-left"
+        className="absolute inset-0 origin-left bg-gradient-to-r from-red-500 to-orange-400"
         style={{ transform: `scaleX(${progress})` }}
+        aria-hidden="true"
       />
       <span className="relative">{icon}</span>
       <span className="relative text-sm">

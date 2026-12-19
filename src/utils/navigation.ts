@@ -32,7 +32,7 @@ const METERS_PER_DEG = (6371000 * Math.PI) / 180;
  * Écart entre une position et le segment [a, b], et place du point projeté
  * (0 = a, 1 = b). Calcul à plat : exact à l'échelle d'un segment de trace.
  */
-function projectOnSegment(position: TrackPoint, a: TrackPoint, b: TrackPoint) {
+export function projectOnSegment(position: TrackPoint, a: TrackPoint, b: TrackPoint) {
   const mLon = METERS_PER_DEG * Math.cos((position.lat * Math.PI) / 180);
   const bx = (b.lon - a.lon) * mLon;
   const by = (b.lat - a.lat) * METERS_PER_DEG;

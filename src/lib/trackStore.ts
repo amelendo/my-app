@@ -4,12 +4,19 @@
 //  - "points"    : ses points, ajoutés par morceaux, dans l'ordre
 //  - "reference" : la trace GPX IMPORTÉE (pour la retrouver hors-ligne)
 //  - "pending"   : les sorties TERMINÉES pas encore envoyées sur le compte
+//  - "roads"     : routes et sentiers autour de la trace (point de repli)
+//  - "hiking"    : sentiers de randonnée GR/PR autour de la trace (carte)
+//  - "routes"    : parcours créés dans le planificateur (avec contrôle qualité)
 //
 // La session porte un marqueur "active" : posé au démarrage d'une course,
 // retiré à l'arrêt propre (Stop). S'il subsiste au lancement de l'app, c'est
 // qu'une course a été interrompue (app tuée/suspendue) → on propose la reprise.
 
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import type { GeoBounds } from "@/core/geoLines";
+import type { HikingLine } from "@/core/hikingRoutes";
+import type { RoadWay } from "@/core/roads";
+import type { PlannerDraft, SavedRoute } from "@/core/routeDraft";
 import type { TrackPoint, GPXTrack } from "@/utils/gpxParser";
 import type { NewRun } from "@/lib/runs";
 
@@ -28,6 +35,29 @@ export interface PendingRun {
   run: NewRun;
 }
 
+/** Routes et sentiers téléchargés autour de la trace (usage hors ligne). */
+export interface CachedRoads {
+  id: string;
+  bounds: GeoBounds;
+  ways: RoadWay[];
+  fetchedAt: number;
+}
+
+/** Sentiers de randonnée (BD TOPO) mis en cache pour l'affichage. */
+export interface CachedHiking {
+  id: string;
+  bounds: GeoBounds;
+  lines: HikingLine[];
+  fetchedAt: number;
+}
+
+/** Brouillon de parcours en cours de tracé (repris au redémarrage). */
+export interface StoredPlannerDraft {
+  id: string;
+  draft: PlannerDraft;
+  updatedAt: number;
+}
+
 interface TrackerDB extends DBSchema {
   pending: { key: string; value: PendingRun };
   session: { key: string; value: SessionValue };
@@ -36,22 +66,39 @@ interface TrackerDB extends DBSchema {
     key: string;
     value: { id: string; track: GPXTrack; updatedAt: number };
   };
+  roads: { key: string; value: CachedRoads };
+  hiking: { key: string; value: CachedHiking };
+  routes: { key: string; value: SavedRoute };
+  drafts: { key: string; value: StoredPlannerDraft };
 }
 
 const DB_NAME = "trail-tracker";
+const DB_VERSION = 7;
 const SESSION = "session";
 const REFERENCE = "reference";
 const POINTS = "points";
 const PENDING = "pending";
+const ROADS = "roads";
+const HIKING = "hiking";
+const ROUTES = "routes";
+const DRAFTS = "drafts";
 const CURRENT = "current";
 
 let dbPromise: Promise<IDBPDatabase<TrackerDB>> | null = null;
 
-function getDB() {
+export function getDB() {
   if (!dbPromise) {
-    const opening = openDB<TrackerDB>(DB_NAME, 4, {
+    const opening = openDB<TrackerDB>(DB_NAME, DB_VERSION, {
       async upgrade(db, _oldVersion, _newVersion, tx) {
-        for (const name of [SESSION, REFERENCE, PENDING] as const) {
+        for (const name of [
+          SESSION,
+          REFERENCE,
+          PENDING,
+          ROADS,
+          HIKING,
+          ROUTES,
+          DRAFTS,
+        ] as const) {
           if (!db.objectStoreNames.contains(name)) {
             db.createObjectStore(name, { keyPath: "id" });
           }
@@ -190,4 +237,33 @@ export async function loadReferenceTrack(): Promise<GPXTrack | null> {
 export async function clearReferenceTrack(): Promise<void> {
   const db = await getDB();
   await db.delete(REFERENCE, CURRENT);
+}
+
+/* ---------- Routes et sentiers pour le point de repli ---------- */
+
+export async function saveRoadsCache(entry: CachedRoads): Promise<void> {
+  const db = await getDB();
+  await db.put(ROADS, entry);
+}
+
+export async function loadRoadsCache(): Promise<CachedRoads | null> {
+  const db = await getDB();
+  return (await db.get(ROADS, CURRENT)) ?? null;
+}
+
+export async function clearRoadsCache(): Promise<void> {
+  const db = await getDB();
+  await db.delete(ROADS, CURRENT);
+}
+
+/* ---------- Sentiers GR/PR affichés sur la carte ---------- */
+
+export async function saveHikingCache(entry: CachedHiking): Promise<void> {
+  const db = await getDB();
+  await db.put(HIKING, entry);
+}
+
+export async function loadHikingCache(): Promise<CachedHiking | null> {
+  const db = await getDB();
+  return (await db.get(HIKING, CURRENT)) ?? null;
 }

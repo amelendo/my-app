@@ -2,7 +2,8 @@
 <html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5f7fa" />
     <title>Trail Navigator – Suivi GPS et traces GPX</title>
     <meta name="description" content="Importez vos traces GPX et suivez votre position, votre distance et votre dénivelé en temps réel sur les sentiers." />
     <meta name="author" content="Trail Navigator" />
@@ -14,6 +15,20 @@
 
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:image" content="https://my-app-ochre-mu-84.vercel.app/pwa-512.png" />
+    <script>
+      // Applique le thème mémorisé avant le premier rendu (évite un flash).
+      (function () {
+        try {
+          var pref = localStorage.getItem("trail-navigator.theme.v1") || "system";
+          var dark =
+            pref === "dark" ||
+            (pref === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) {}
+      })();
+    </script>
   </head>
 
   <body>
