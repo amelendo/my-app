@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // DeepSeek gratuit, servi par OpenCode (offre à durée limitée).
+  "model": "opencode/deepseek-v4.1-flash-free",
+  // Format OpenCode 2. Chaque commande demande votre accord.
+  // La dernière règle qui correspond l'emporte.
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "deny" },
+    { "action": "read", "resource": "*.env", "effect": "deny" },
+    { "action": "read", "resource": "*.env.local", "effect": "deny" }
+  ]
+}

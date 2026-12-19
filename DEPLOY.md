@@ -6,25 +6,15 @@ Guide de mise en ligne (Vercel) et notice des fonctions hors-ligne.
 
 ## 1. Checklist de déploiement (dans l'ordre)
 
-### a. Appliquer les changements de code
-Depuis la racine du dépôt :
-
+### a. Vérifier le code
 ```bash
-git apply trail-navigator.patch   # (ou déposer les fichiers de trail-navigator-fixes/)
-npm install                       # récupère idb, vite-plugin-pwa, recharts
-npm run build                     # doit se terminer sans erreur
+npm ci
+npm run check    # types, lint, tests, build
 ```
 
-### b. Sortir le token du suivi git
-Le `.env` ne doit plus être versionné (le `.gitignore` est déjà corrigé) :
-
-```bash
-git rm --cached .env
-git commit -m "Retire .env du suivi git"
-```
-
-> Le token reste présent dans l'HISTORIQUE git des anciens commits.
-> Considérez-le comme compromis → voir l'étape (d), renouvellement/restriction.
+### b. Jeton Mapbox de l'historique
+Un ancien jeton figure dans l'historique git de ce dépôt public : le révoquer
+(voir l'étape d). Le fichier `.env` n'est plus suivi par git.
 
 ### c. Déclarer le token dans Vercel
 Dashboard Vercel → projet **my-app** → **Settings → Environment Variables** :
@@ -38,6 +28,9 @@ Dashboard Vercel → projet **my-app** → **Settings → Environment Variables*
 
 > Piège vérifié : une variable de type « config » n'est **pas** injectée dans
 > le build. Elle doit être une Environment Variable rattachée au projet.
+>
+> Ajouter de même `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` pour les
+> comptes. Sans elles, l'appli fonctionne sans connexion.
 >
 > Le préfixe `VITE_` est obligatoire : sans lui, Vite ignore la variable.
 
@@ -90,7 +83,7 @@ rechargement/fermeture de l'onglet. « Importer une autre trace » l'efface.
 ### Sortie libre (sans trace)
 Depuis l'accueil, bouton **« Sortie libre »** : ouvre la carte centrée sur la
 position GPS, sans trace de référence. Start enregistre le parcours (distance,
-D+, vitesse, tracé), Stop l'arrête → Export GPX / envoi Strava disponibles.
+D+, vitesse, tracé), Stop l'arrête → export GPX, à déposer soi-même sur Strava.
 En mode libre, les éléments liés à une trace (distance restante, hors-trace,
 profil d'élévation, barre de progression) sont masqués.
 
@@ -140,53 +133,5 @@ continuent de fonctionner sans réseau (le GPS est satellitaire).
 
 ## 5. Reste à faire (optionnel)
 
-- Renommer le projet dans `package.json` (encore `vite_react_shadcn_ts`).
-- Corriger les balises `og:image` / `twitter:site` de `index.html` (encore Lovable).
 - Domaine Vercel personnalisé (au lieu de `my-app-ochre-mu-84.vercel.app`).
 - Récapitulatif de fin de course (résumé de la sortie enregistrée).
-
----
-
-## 6. Intégration Strava (envoi des courses)
-
-### Principe
-- Fonctions serverless dans `api/strava/` : elles détiennent le **Client Secret**
-  (jamais exposé au front) et contournent l'absence de CORS de l'API Strava.
-- Front (`src/lib/strava.ts`) : connexion OAuth, stockage/rafraîchissement du
-  token, upload de la trace enregistrée.
-- Bouton « Connecter Strava » puis « Envoyer vers Strava » (après une course).
-
-### a. Créer l'application Strava
-Sur https://www.strava.com/settings/api :
-- Notez le **Client ID** et le **Client Secret**.
-- **Authorization Callback Domain** : votre domaine Vercel SANS https ni chemin,
-  ex. `my-app-ochre-mu-84.vercel.app` (ou votre domaine perso).
-
-### b. Variables d'environnement Vercel
-Settings → Environment Variables (Production + Preview + Development) :
-
-| Key | Valeur | Exposée au front ? |
-|-----|--------|--------------------|
-| `VITE_STRAVA_CLIENT_ID` | Client ID | Oui (public, normal) |
-| `STRAVA_CLIENT_ID`      | Client ID | Non (serverless) |
-| `STRAVA_CLIENT_SECRET`  | Client Secret | **Non — jamais VITE_** |
-
-> Le `STRAVA_CLIENT_SECRET` ne doit JAMAIS être préfixé `VITE_` : ce préfixe
-> l'intégrerait au bundle front. Il reste côté serverless uniquement.
-
-Redéployez (sans cache) après ajout.
-
-### c. Routage
-Le fichier `vercel.json` renvoie les routes SPA vers `index.html` tout en
-laissant passer `/api/*` vers les fonctions serverless. Ne pas le supprimer.
-
-### d. Utilisation
-1. Terminer une course (Start → Stop).
-2. « Connecter Strava » → autoriser sur Strava → retour à l'app.
-3. « Envoyer vers Strava » → la trace est publiée (traitement asynchrone).
-
-### Limites
-- Tokens stockés en localStorage (usage perso mono-utilisateur). Pour du
-  multi-utilisateurs, passer à des cookies httpOnly côté serveur.
-- Strava refuse les doublons (une même trace envoyée deux fois → erreur).
-- L'upload est asynchrone : le statut final peut prendre quelques secondes.

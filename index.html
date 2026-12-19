@@ -1,20 +1,34 @@
 <!doctype html>
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Trail Navigator - Real-time GPS Track Navigation</title>
-    <meta name="description" content="Upload GPX tracks and navigate with real-time GPS positioning for trail running in the hills. Track your position, distance, and elevation." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5f7fa" />
+    <title>Trail Navigator – Suivi GPS et traces GPX</title>
+    <meta name="description" content="Importez vos traces GPX et suivez votre position, votre distance et votre dénivelé en temps réel sur les sentiers." />
     <meta name="author" content="Trail Navigator" />
 
-    <meta property="og:title" content="Trail Navigator - Real-time GPS Track Navigation" />
-    <meta property="og:description" content="Upload GPX tracks and navigate with real-time GPS positioning for trail running in the hills." />
+    <meta property="og:title" content="Trail Navigator – Suivi GPS et traces GPX" />
+    <meta property="og:description" content="Importez vos traces GPX et naviguez au GPS sur les sentiers." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://lovable.dev/opengraph-image-p98pqg.png" />
+    <meta property="og:image" content="https://my-app-ochre-mu-84.vercel.app/pwa-512.png" />
 
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:site" content="@lovable_dev" />
-    <meta name="twitter:image" content="https://lovable.dev/opengraph-image-p98pqg.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:image" content="https://my-app-ochre-mu-84.vercel.app/pwa-512.png" />
+    <script>
+      // Applique le thème mémorisé avant le premier rendu (évite un flash).
+      (function () {
+        try {
+          var pref = localStorage.getItem("trail-navigator.theme.v1") || "system";
+          var dark =
+            pref === "dark" ||
+            (pref === "system" &&
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) {}
+      })();
+    </script>
   </head>
 
   <body>

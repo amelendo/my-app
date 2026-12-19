@@ -9,6 +9,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import Index from "./pages/Index";
 import Login from "./pages/Login";
 import Runs from "./pages/Runs";
+import RoutesPage from "./pages/Routes";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -21,13 +22,28 @@ const PendingSync = () => {
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster position="top-right" />
+      <Toaster
+        position="top-center"
+        richColors
+        closeButton
+        toastOptions={{
+          classNames: {
+            toast:
+              "rounded-2xl border border-border bg-card text-card-foreground shadow-lift",
+            title: "text-sm font-semibold",
+            description: "text-xs text-muted-foreground",
+            actionButton: "rounded-lg bg-accent text-accent-foreground",
+            cancelButton: "rounded-lg bg-muted text-muted-foreground",
+          },
+        }}
+      />
       <BrowserRouter>
         <AuthProvider>
           <PendingSync />
           <TopBar />
           <Routes>
             <Route path="/" element={<Index />} />
+            <Route path="/routes" element={<RoutesPage />} />
             <Route path="/login" element={<Login />} />
             <Route
               path="/runs"

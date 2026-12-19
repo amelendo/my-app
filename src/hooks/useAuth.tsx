@@ -6,7 +6,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { App } from "@capacitor/app";
 import type { Session, User } from "@supabase/supabase-js";
+import { toast } from "sonner";
+import { handleNativeAuthUrl } from "@/lib/authDeepLink";
+import { isNativeApp } from "@/lib/nativePlugin";
 import { supabase } from "@/lib/supabase";
 
 interface AuthState {
@@ -40,7 +44,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     });
 
-    return () => sub.subscription.unsubscribe();
+    // Retour de connexion Google par lien profond (Android)
+    let cancelled = false;
+    let removeUrlListener: (() => void) | undefined;
+    if (isNativeApp()) {
+      const complete = async (url: string) => {
+        const outcome = await handleNativeAuthUrl(url);
+        if (cancelled || !outcome.handled) return;
+        if (outcome.error) {
+          toast.error(`Connexion impossible : ${outcome.error}`);
+        }
+      };
+      App.addListener("appUrlOpen", ({ url }) => void complete(url)).then(
+        (handle) => {
+          if (cancelled) void handle.remove();
+          else removeUrlListener = () => void handle.remove();
+        }
+      );
+      App.getLaunchUrl()
+        .then((launch) => {
+          if (launch?.url) void complete(launch.url);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+      removeUrlListener?.();
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const signOut = async () => {

@@ -1,5 +1,6 @@
 // src/components/ProtectedRoute.tsx — redirige vers /login si non connecté.
 import { Navigate } from "react-router-dom";
+import { Loader2 } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -12,8 +13,12 @@ export default function ProtectedRoute({
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-muted-foreground">
-        Chargement…
+      <div
+        role="status"
+        className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-muted-foreground"
+      >
+        <Loader2 className="h-6 w-6 animate-spin text-accent-ink" />
+        <p className="text-sm">Chargement…</p>
       </div>
     );
   }
