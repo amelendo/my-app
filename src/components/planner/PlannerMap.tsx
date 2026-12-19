@@ -181,8 +181,8 @@ export default function PlannerMap({
 
   useEffect(() => {
     if (!ready || !map.current) return;
-    setPlannerWaypointsData(map.current, waypoints);
-  }, [ready, waypoints]);
+    setPlannerWaypointsData(map.current, waypoints, selectedIndex);
+  }, [ready, waypoints, selectedIndex]);
 
   useEffect(() => {
     if (!ready || !map.current || !focusPoints || focusPoints.length === 0) {

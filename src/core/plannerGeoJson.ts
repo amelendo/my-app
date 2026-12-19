@@ -69,13 +69,17 @@ export function selectedPieceGeoJson(
 }
 
 export function waypointsGeoJson(
-  waypoints: SnapPoint[]
+  waypoints: SnapPoint[],
+  selectedIndex?: number | null
 ): GeoJSON.FeatureCollection {
+  const hasSelection = selectedIndex !== undefined && selectedIndex !== null;
   return {
     type: "FeatureCollection",
     features: waypoints.map((w, index) => ({
       type: "Feature",
-      properties: { index },
+      properties: hasSelection
+        ? { index, selected: index === selectedIndex }
+        : { index },
       geometry: {
         type: "Point",
         coordinates: [w.point.lon, w.point.lat],
