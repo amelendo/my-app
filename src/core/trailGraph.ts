@@ -35,7 +35,10 @@ export interface TrailGraph {
   segmentNodes: Map<string, Array<[number, number]>>;
 }
 
+/** Accrochage précis : le clic doit être proche du sentier. */
 export const SNAP_MAX_M = 60;
+/** Accrochage élargi, utilisé seulement si le rayon précis échoue. */
+export const SNAP_RELAXED_MAX_M = 150;
 const MERGE_M = 4;
 const GRID_DEG = 0.00006; // environ 6,7 m en latitude
 
@@ -129,6 +132,31 @@ export function buildTrailGraph(ways: TrailWay[]): TrailGraph {
 
 /* ---------- Accrochage ---------- */
 
+interface Projection {
+  point: LatLon;
+  segmentIndex: number;
+  t: number;
+  distanceM: number;
+}
+
+function projectOnWay(way: TrailWay, point: LatLon): Projection | null {
+  let best: Projection | null = null;
+  for (let i = 0; i < way.points.length - 1; i++) {
+    const a = way.points[i];
+    const b = way.points[i + 1];
+    const { ratio } = projectOnSegment(point, a, b);
+    const snapped: LatLon = {
+      lat: a.lat + (b.lat - a.lat) * ratio,
+      lon: a.lon + (b.lon - a.lon) * ratio,
+    };
+    const d = distanceMeters(point, snapped);
+    if (!best || d < best.distanceM) {
+      best = { point: snapped, segmentIndex: i, t: ratio, distanceM: d };
+    }
+  }
+  return best;
+}
+
 export function snapToNetwork(
   graph: TrailGraph,
   point: LatLon,
@@ -136,25 +164,42 @@ export function snapToNetwork(
 ): SnapPoint | null {
   let best: SnapPoint | null = null;
   for (const way of graph.ways.values()) {
-    for (let i = 0; i < way.points.length - 1; i++) {
-      const a = way.points[i];
-      const b = way.points[i + 1];
-      const { ratio } = projectOnSegment(point, a, b);
-      const snapped: LatLon = {
-        lat: a.lat + (b.lat - a.lat) * ratio,
-        lon: a.lon + (b.lon - a.lon) * ratio,
+    const projection = projectOnWay(way, point);
+    if (!projection || projection.distanceM > maxM) continue;
+    if (!best || projection.distanceM < best.distanceM) {
+      best = {
+        point: projection.point,
+        wayId: way.id,
+        segmentIndex: projection.segmentIndex,
+        t: projection.t,
+        distanceM: projection.distanceM,
+        meta: metaFor(way),
       };
-      const d = distanceMeters(point, snapped);
-      if (d <= maxM && (!best || d < best.distanceM)) {
-        best = {
-          point: snapped,
-          wayId: way.id,
-          segmentIndex: i,
-          t: ratio,
-          distanceM: d,
-          meta: metaFor(way),
-        };
-      }
+    }
+  }
+  return best;
+}
+
+export interface NearestTrail {
+  way: TrailWay;
+  distanceM: number;
+}
+
+/**
+ * Sentier le plus proche, y compris ceux exclus du routage (accès interdit) :
+ * permet d'expliquer un refus d'accrochage au lieu de parler d'une distance.
+ */
+export function nearestTrailWay(
+  ways: TrailWay[],
+  point: LatLon,
+  maxM = Infinity
+): NearestTrail | null {
+  let best: NearestTrail | null = null;
+  for (const way of ways) {
+    const projection = projectOnWay(way, point);
+    if (!projection || projection.distanceM > maxM) continue;
+    if (!best || projection.distanceM < best.distanceM) {
+      best = { way, distanceM: projection.distanceM };
     }
   }
   return best;

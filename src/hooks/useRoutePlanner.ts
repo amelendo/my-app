@@ -13,10 +13,14 @@ import {
   type SavedRoute,
 } from "@/core/routeDraft";
 import { analyzeRoute, type PieceReview } from "@/core/routeQuality";
+import { findBacktrackedWaypoint } from "@/core/routeCoherence";
+import { isClosedLoop } from "@/core/routeEdits";
 import {
   flattenLegs,
+  nearestTrailWay,
   routeAlongNetwork,
   snapToNetwork,
+  SNAP_RELAXED_MAX_M,
 } from "@/core/routeRouter";
 import { usePlannerActions } from "@/hooks/usePlannerActions";
 import { usePlannerDraftPersistence } from "@/hooks/usePlannerDraftPersistence";
@@ -58,12 +62,41 @@ export function useRoutePlanner() {
         toast.error("Chargez d'abord les sentiers de la zone.");
         return false;
       }
-      const snapped = snapToNetwork(graph, point);
-      if (!snapped) {
-        toast.error(
-          "Aucun sentier praticable à moins de 60 m. Zoomez ou rechargez la zone."
+      if (draft.waypoints.length > 2 && isClosedLoop(draft.waypoints)) {
+        toast.info(
+          "La boucle est déjà fermée : inversez le sens ou créez un nouveau parcours."
         );
         return false;
+      }
+      let snapped = snapToNetwork(graph, point);
+      let relaxed = false;
+      if (!snapped) {
+        snapped = snapToNetwork(graph, point, SNAP_RELAXED_MAX_M);
+        relaxed = snapped !== null;
+      }
+      if (!snapped) {
+        const nearest = nearestTrailWay(
+          networkWays,
+          point,
+          SNAP_RELAXED_MAX_M
+        );
+        if (nearest?.way.access === "forbidden") {
+          toast.error(
+            "Le sentier le plus proche est en accès interdit ou privé : il ne peut pas être emprunté."
+          );
+        } else {
+          toast.error(
+            `Aucun sentier praticable à moins de ${SNAP_RELAXED_MAX_M} m. Zoomez ou rechargez la zone.`
+          );
+        }
+        return false;
+      }
+      if (relaxed) {
+        toast.warning(
+          `Point accroché au sentier le plus proche, à ${Math.round(
+            snapped.distanceM
+          )} m du clic. Vérifiez sa position sur la carte.`
+        );
       }
       const prev = draft.waypoints[draft.waypoints.length - 1];
       if (!prev) {
@@ -84,6 +117,15 @@ export function useRoutePlanner() {
         toast.info("Ce point est au même endroit que le précédent.");
         return false;
       }
+      const backtrack = findBacktrackedWaypoint(leg, draft.waypoints);
+      if (backtrack !== null) {
+        toast.error(
+          `Ce point n'est pas dans la continuité : le chemin reviendrait au point ${
+            backtrack + 1
+          }. Choisissez un point sur la même branche ou utilisez « Fermer la boucle ».`
+        );
+        return false;
+      }
       edits.record(snapshotOf(draft));
       const legs = [...draft.legs, leg];
       setDraft({
@@ -98,7 +140,7 @@ export function useRoutePlanner() {
       });
       return true;
     },
-    [draft, edits, graph, networkWays.length]
+    [draft, edits, graph, networkWays]
   );
 
   const undoLast = useCallback(() => {
