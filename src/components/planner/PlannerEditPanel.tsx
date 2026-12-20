@@ -14,7 +14,11 @@ import { RouteLegend } from "@/components/planner/PieceList";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { isClosedLoop } from "@/core/routeEdits";
-import type { SnapPoint } from "@/core/routeRouter";
+import {
+  SNAP_MAX_M,
+  SNAP_RELAXED_MAX_M,
+  type SnapPoint,
+} from "@/core/routeRouter";
 import type { RoutePlanner } from "@/hooks/useRoutePlanner";
 
 interface PlannerEditPanelProps {
@@ -188,9 +192,10 @@ export default function PlannerEditPanel({
       <RouteLegend />
       <p className="text-xs leading-relaxed text-muted-foreground">
         Cliquez près d'un sentier pour y accrocher un point d'étape : le
-        parcours relie les points en suivant le réseau connu. Un point
-        d'accrochage doit être à moins de 60 m d'un sentier. Sélectionnez un
-        point pour le supprimer ; Ctrl+Z annule, Ctrl+Maj+Z rétablit.
+        parcours relie les points en suivant le réseau connu. L'accrochage est
+        précis à moins de {SNAP_MAX_M} m, puis élargi à {SNAP_RELAXED_MAX_M} m
+        avec un avertissement. Sélectionnez un point pour le supprimer ; Ctrl+Z
+        annule, Ctrl+Maj+Z rétablit.
       </p>
     </Card>
   );

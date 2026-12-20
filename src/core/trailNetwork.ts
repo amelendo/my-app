@@ -82,6 +82,8 @@ export function classifyTrailAccess(
 }
 
 const LOW_VISIBILITY = new Set(["bad", "horrible", "no"]);
+const GOOD_VISIBILITY = new Set(["excellent", "good"]);
+const EASY_SCALES = new Set(["hiking"]);
 const ALPINE_SCALES = new Set([
   "demanding_alpine_hiking",
   "difficult_alpine_hiking",
@@ -91,7 +93,10 @@ const FOOT_PATHS = new Set(["path", "footway", "bridleway", "steps"]);
 /**
  * Indicateur de faible fréquentation, estimé à partir des données ouvertes
  * (pas de comptage réel disponible) : chemin informel, visibilité mauvaise,
- * itinéraire alpin exigeant, ou sentier piéton sans nom ni référence.
+ * itinéraire alpin exigeant, ou sentier piéton sans nom, sans référence, sans
+ * bonne visibilité et sans cotation pédestre facile. Une bonne visibilité ou
+ * une cotation `hiking` est le signe d'un chemin entretenu et régulièrement
+ * emprunté.
  */
 export function isLowTrafficWay(
   tags: Record<string, unknown>,
@@ -100,12 +105,18 @@ export function isLowTrafficWay(
 ): boolean {
   if (kind !== "path") return false;
   if (tagString(tags, "informal") === "yes") return true;
-  if (LOW_VISIBILITY.has(tagString(tags, "trail_visibility"))) return true;
-  if (ALPINE_SCALES.has(tagString(tags, "sac_scale"))) return true;
+  const visibility = tagString(tags, "trail_visibility");
+  if (LOW_VISIBILITY.has(visibility)) return true;
+  const sacScale = tagString(tags, "sac_scale");
+  if (ALPINE_SCALES.has(sacScale)) return true;
   const highway = tagString(tags, "highway");
   const ref = tagString(tags, "ref");
   const resolvedName = name ?? tagString(tags, "name");
-  return FOOT_PATHS.has(highway) && !resolvedName && !ref;
+  const wellVisible = GOOD_VISIBILITY.has(visibility);
+  const easy = EASY_SCALES.has(sacScale);
+  return (
+    FOOT_PATHS.has(highway) && !resolvedName && !ref && !wellVisible && !easy
+  );
 }
 
 /* ---------- Lecture OSM (Overpass) ---------- */

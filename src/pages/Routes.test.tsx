@@ -457,3 +457,50 @@ it("ferme la boucle, inverse le sens et crée un aller-retour", async () => {
   expect(screen.getByRole("button", { name: "Point 3 : Retour" })).toBeTruthy();
   expect(screen.getByText("0,4 km")).toBeTruthy();
 });
+
+it("accroche un point éloigné de moins de 150 m avec un avertissement", async () => {
+  fetchTrailNetwork.mockResolvedValue([
+    { ...official, points: [at(0), at(300)] },
+  ]);
+  renderPage();
+  await screen.findByText("1 sentier chargé");
+
+  clickMap(at(100, 80));
+  expect(
+    await screen.findByRole("button", { name: "Point 1 : Départ" })
+  ).toBeTruthy();
+});
+
+it("refuse une branche qui reviendrait au point de départ", async () => {
+  const fork: TrailWay[] = [
+    {
+      id: "branche-a",
+      kind: "official",
+      name: "Branche A",
+      points: [at(0), at(100, 100)],
+      access: "open",
+      lowTraffic: false,
+    },
+    {
+      id: "branche-b",
+      kind: "official",
+      name: "Branche B",
+      points: [at(0), at(100, -100)],
+      access: "open",
+      lowTraffic: false,
+    },
+  ];
+  fetchTrailNetwork.mockResolvedValue(fork);
+  renderPage();
+  await screen.findByText("2 sentiers chargés");
+
+  clickMap(at(2));
+  clickMap(at(80, 80));
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+
+  clickMap(at(80, -80));
+  expect(await screen.findByText("Portions du parcours (1)")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Point 3/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Point 2 : Arrivée" })).toBeTruthy();
+});
+

@@ -1,5 +1,5 @@
 // Téléchargement du réseau de sentiers d'une zone : itinéraires officiels
-// GR/PR (BD TOPO IGN) + chemins OSM (Overpass, avec accès et fréquentation).
+// GR/PR, chemins OSM et routes/sentiers BD TOPO (accès et fréquentation).
 import type { GeoBounds } from "@/core/geoLines";
 import {
   buildTrailNetworkQuery,
@@ -48,47 +48,37 @@ async function fetchOsmNetwork(bounds: GeoBounds): Promise<TrailWay[]> {
     : new Error("Overpass indisponible");
 }
 
-/** OSM d'abord ; si Overpass échoue, routes et sentiers BD TOPO en secours. */
-async function fetchOsmWithFallback(bounds: GeoBounds): Promise<TrailWay[]> {
-  try {
-    return await fetchOsmNetwork(bounds);
-  } catch (osmError) {
-    try {
-      const roads = await fetchRoadsAround(bounds);
-      const ways = roadsToTrailWays(roads);
-      if (ways.length > 0) return ways;
-    } catch {
-      // on conserve l'erreur Overpass d'origine
-    }
-    throw osmError;
-  }
-}
-
 /**
- * Réseau complet autour d'une zone : les deux sources sont tentées en
- * parallèle ; l'une suffit si l'autre échoue. Les itinéraires officiels sont
- * prioritaires dans le routage.
+ * Réseau complet autour d'une zone : itinéraires officiels (BD TOPO), chemins
+ * OSM et routes/sentiers BD TOPO sont tentés en parallèle. Les trois sources
+ * se complètent : une tuile IGN peut montrer un sentier absent d'OSM mais
+ * présent dans la BD TOPO. L'une des sources suffit si les autres échouent.
  */
 export async function fetchTrailNetwork(
   bounds: GeoBounds
 ): Promise<TrailWay[]> {
-  const [osmResult, officialResult] = await Promise.allSettled([
-    fetchOsmWithFallback(bounds),
-    fetchHikingAround(bounds).then(officialTrailWays),
+  const [osmResult, officialResult, roadsResult] = await Promise.allSettled([
+    Promise.resolve().then(() => fetchOsmNetwork(bounds)),
+    Promise.resolve()
+      .then(() => fetchHikingAround(bounds))
+      .then(officialTrailWays),
+    Promise.resolve()
+      .then(() => fetchRoadsAround(bounds))
+      .then(roadsToTrailWays),
   ]);
   const ways: TrailWay[] = [];
   if (officialResult.status === "fulfilled") ways.push(...officialResult.value);
   if (osmResult.status === "fulfilled") ways.push(...osmResult.value);
+  if (roadsResult.status === "fulfilled") ways.push(...roadsResult.value);
   if (ways.length === 0) {
-    const err =
-      osmResult.status === "rejected"
-        ? osmResult.reason
-        : officialResult.status === "rejected"
-        ? officialResult.reason
-        : null;
-    throw err instanceof Error
-      ? err
-      : new Error("Aucun sentier trouvé dans cette zone.");
+    const firstError = [osmResult, officialResult, roadsResult].find(
+      (result) => result.status === "rejected"
+    );
+    if (firstError && firstError.status === "rejected") {
+      const reason: unknown = firstError.reason;
+      if (reason instanceof Error) throw reason;
+    }
+    throw new Error("Aucun sentier trouvé dans cette zone.");
   }
   return ways;
 }

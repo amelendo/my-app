@@ -61,6 +61,33 @@ it("bascule sur les sentiers BD TOPO si Overpass échoue", async () => {
   expect(trailData.fetchRoadsAround).toHaveBeenCalledWith(bounds);
 });
 
+it("ajoute les sentiers BD TOPO même quand OSM répond", async () => {
+  trailData.fetchHikingAround.mockResolvedValue([]);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        elements: [
+          {
+            type: "way",
+            id: 8,
+            tags: { highway: "path", name: "Chemin OSM" },
+            geometry: pts,
+          },
+        ],
+      }),
+    })
+  );
+  const roads: RoadWay[] = [{ id: "s2", kind: "path", points: pts }];
+  trailData.fetchRoadsAround.mockResolvedValue(roads);
+
+  const ways = await fetchTrailNetwork(bounds);
+  expect(ways.map((w) => w.id)).toEqual(
+    expect.arrayContaining(["osm-8", "road-s2"])
+  );
+});
+
 it("échoue si aucune source ne répond", async () => {
   trailData.fetchHikingAround.mockRejectedValue(new Error("WFS indisponible"));
   trailData.fetchRoadsAround.mockRejectedValue(new Error("BD TOPO indisponible"));
