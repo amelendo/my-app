@@ -91,7 +91,12 @@ const Runs = () => {
         toast.error("Cette sortie ne contient pas de tracé.");
         return;
       }
-      exportToGpx(run.points, (name ?? "sortie").replace(/\s+/g, "_"));
+      const label = name ?? "sortie";
+      await exportToGpx(
+        run.points,
+        label.replace(/\s+/g, "_"),
+        label
+      );
     } catch (e) {
       toast.error(errorMessage(e, "Export impossible"));
     }
@@ -186,7 +191,11 @@ const Runs = () => {
                 size="icon"
                 variant="ghost"
                 onClick={() =>
-                  exportToGpx(run.points, run.name.replace(/\s+/g, "_"))
+                  exportToGpx(
+                    run.points,
+                    run.name.replace(/\s+/g, "_"),
+                    run.name
+                  )
                 }
                 aria-label="Exporter en GPX"
               >

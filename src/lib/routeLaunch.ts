@@ -46,5 +46,5 @@ export async function exportRouteGpx(
   options: GPXTrackOptions = {}
 ): Promise<void> {
   const track = buildGPXTrack(name, pieces, options);
-  await exportToGpx(track.points, name.replace(/\s+/g, "_"));
+  await exportToGpx(track.points, name.replace(/\s+/g, "_"), track.name);
 }
