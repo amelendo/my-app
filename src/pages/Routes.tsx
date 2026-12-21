@@ -139,6 +139,7 @@ export default function Routes() {
           <PlannerMap
             prefs={prefs}
             networkWays={planner.networkWays}
+            networkBounds={planner.networkBounds}
             assessments={quality.assessments}
             waypoints={draft.waypoints}
             selectedIndex={planner.selectedIndex}
