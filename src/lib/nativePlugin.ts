@@ -56,6 +56,7 @@ export interface TrailNativePlugin {
   openLocationSettings(): Promise<void>;
   openBatterySettings(): Promise<void>;
   getPendingGpx(): Promise<PendingGpx | null | undefined>;
+  openDirections(options: { lat: number; lon: number }): Promise<void>;
   startFallDetection(options: {
     contact: string;
   }): Promise<{ started: boolean; smsPermission: SmsPermission }>;
