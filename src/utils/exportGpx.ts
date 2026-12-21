@@ -3,13 +3,28 @@ import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { TrackPoint } from "./gpxParser";
 
+const GPX_NAMESPACE = "http://www.topografix.com/GPX/1/1";
+const XSI_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance";
+const GPX_SCHEMA_URL = "http://www.topografix.com/GPX/1/1/gpx.xsd";
+
+/** Retire les caractères de contrôle interdits en XML 1.0. */
+function stripInvalidXmlChars(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const code = ch.charCodeAt(0);
+    if (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20) {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function escapeXml(text: string): string {
-  return text
+  return stripInvalidXmlChars(text)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+    .replace(/"/g, "&quot;");
 }
 
 /** Heure ISO, depuis un horodatage en ms ou une date déjà au format texte. */
@@ -20,34 +35,65 @@ function toIsoTime(time: TrackPoint["time"]): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/** Altitude GPX : uniquement un nombre fini, arrondi au décimètre. */
+function formatEle(ele: TrackPoint["ele"]): string {
+  if (typeof ele !== "number" || !Number.isFinite(ele)) return "";
+  return `<ele>${Math.round(ele * 10) / 10}</ele>`;
+}
+
+function hasValidCoords(p: TrackPoint): boolean {
+  return (
+    Number.isFinite(p.lat) &&
+    Number.isFinite(p.lon) &&
+    p.lat >= -90 &&
+    p.lat <= 90 &&
+    p.lon >= -180 &&
+    p.lon <= 180
+  );
+}
+
 /** Construit le contenu GPX (texte XML) à partir d'une liste de points. */
 export function buildGpx(points: TrackPoint[], name: string): string {
-  if (!Array.isArray(points) || points.length === 0) {
+  if (!Array.isArray(points)) {
     throw new Error("Points invalides pour l'export GPX");
   }
 
+  const lines: string[] = [];
+  for (const p of points) {
+    if (!p || typeof p !== "object" || !hasValidCoords(p)) continue;
+    const iso = toIsoTime(p.time);
+    const time = iso ? `<time>${iso}</time>` : "";
+    lines.push(
+      `      <trkpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(
+        7
+      )}">${formatEle(p.ele)}${time}</trkpt>`
+    );
+  }
+  if (lines.length === 0) {
+    throw new Error("Points invalides pour l'export GPX");
+  }
+
+  const rawName = typeof name === "string" ? name.trim() : "";
+  const safeName = escapeXml(rawName || "Parcours");
+  const createdAt = new Date().toISOString();
+
   const header = `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Trail Navigator" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Trail Navigator" xmlns="${GPX_NAMESPACE}" xmlns:xsi="${XSI_NAMESPACE}" xsi:schemaLocation="${GPX_NAMESPACE} ${GPX_SCHEMA_URL}">
+  <metadata>
+    <name>${safeName}</name>
+    <time>${createdAt}</time>
+  </metadata>
   <trk>
-    <name>${escapeXml(name)}</name>
+    <name>${safeName}</name>
     <trkseg>
 `;
-
-  const body = points
-    .map((p) => {
-      const iso = toIsoTime(p.time);
-      const time = iso ? `<time>${iso}</time>` : "";
-      const ele = p.ele !== undefined ? `<ele>${p.ele}</ele>` : "";
-      return `      <trkpt lat="${p.lat}" lon="${p.lon}">${ele}${time}</trkpt>`;
-    })
-    .join("\n");
 
   const footer = `
     </trkseg>
   </trk>
 </gpx>`;
 
-  return header + body + footer;
+  return header + lines.join("\n") + footer;
 }
 
 function safeFileName(filename: string): string {
@@ -57,25 +103,33 @@ function safeFileName(filename: string): string {
 
 /** Télécharge le GPX dans le navigateur (site web). */
 function downloadInBrowser(gpx: string, filename: string) {
-  const blob = new Blob([gpx], { type: "application/gpx+xml" });
+  const blob = new Blob([gpx], { type: "application/gpx+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement("a");
   link.href = url;
   link.download = safeFileName(filename) + ".gpx";
+  link.rel = "noopener";
+  link.style.display = "none";
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  // Laisse au navigateur le temps de lire le Blob avant de libérer l'URL.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /**
  * Exporte le GPX. Sur Android, le fichier passe par la feuille de partage
  * (mail, Strava, drive…) au lieu d'un téléchargement invisible dans la WebView.
+ * `displayName` est le nom lisible du parcours ; `filename` sert au fichier.
  */
 export async function exportToGpx(
   points: TrackPoint[],
-  filename: string
+  filename: string,
+  displayName?: string
 ): Promise<void> {
-  const gpx = buildGpx(points, filename);
+  const name = displayName?.trim() || filename;
+  const gpx = buildGpx(points, name);
   if (!Capacitor.isNativePlatform()) {
     downloadInBrowser(gpx, filename);
     return;

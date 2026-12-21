@@ -78,7 +78,11 @@ export default function RouteLibrary({
         flattenLegs(route.legs),
         trackOptionsForRoute(route)
       );
-      await exportToGpx(track.points, route.name.replace(/\s+/g, "_"));
+      await exportToGpx(
+        track.points,
+        route.name.replace(/\s+/g, "_"),
+        route.name
+      );
     } catch (err) {
       toast.error(errorMessage(err, "Export GPX impossible."));
     }
