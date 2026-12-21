@@ -19,54 +19,21 @@ import {
   setupPlannerLayers,
 } from "@/hooks/plannerMapLayers";
 import type { OriginalVisibility } from "@/hooks/mapLayers";
+import {
+  loadView,
+  mapBounds,
+  saveView,
+  viewNeedsNetwork,
+} from "@/hooks/plannerView";
 import type { MapPrefs } from "@/lib/mapPrefs";
 
 const MAP_STYLE = "mapbox://styles/mapbox/outdoors-v12";
 const FRANCE: [number, number] = [2.35, 46.6];
-const VIEW_KEY = "trail-navigator.plannerView.v1";
-
-interface SavedView {
-  lat: number;
-  lon: number;
-  zoom: number;
-}
-
-function loadView(): SavedView | null {
-  try {
-    const raw = localStorage.getItem(VIEW_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedView>;
-    if (
-      typeof parsed.lat === "number" &&
-      typeof parsed.lon === "number" &&
-      typeof parsed.zoom === "number" &&
-      Number.isFinite(parsed.lat) &&
-      Number.isFinite(parsed.lon) &&
-      Number.isFinite(parsed.zoom)
-    ) {
-      return { lat: parsed.lat, lon: parsed.lon, zoom: parsed.zoom };
-    }
-  } catch {
-    // stockage illisible : vue par défaut
-  }
-  return null;
-}
-
-function saveView(map: mapboxgl.Map): void {
-  try {
-    const center = map.getCenter();
-    localStorage.setItem(
-      VIEW_KEY,
-      JSON.stringify({ lat: center.lat, lon: center.lng, zoom: map.getZoom() })
-    );
-  } catch {
-    // stockage indisponible : la vue n'est pas mémorisée
-  }
-}
 
 export interface PlannerMapProps {
   prefs: MapPrefs;
   networkWays: TrailWay[];
+  networkBounds: GeoBounds | null;
   assessments: PieceAssessment[];
   waypoints: SnapPoint[];
   selectedIndex: number | null;
@@ -81,6 +48,7 @@ export interface PlannerMapProps {
 export default function PlannerMap({
   prefs,
   networkWays,
+  networkBounds,
   assessments,
   waypoints,
   selectedIndex,
@@ -102,6 +70,10 @@ export default function PlannerMap({
   const initialFocus = useRef(focusPoints);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const networkBoundsRef = useRef(networkBounds);
+  networkBoundsRef.current = networkBounds;
+  const networkErrorRef = useRef(networkError);
+  networkErrorRef.current = networkError;
 
   useEffect(() => {
     if (!container.current) return;
@@ -129,7 +101,17 @@ export default function PlannerMap({
         lon: event.lngLat.lng,
       });
     });
-    created.on("moveend", () => saveView(created));
+    created.on("moveend", () => {
+      saveView(created);
+      const view = mapBounds(created);
+      if (
+        view &&
+        (viewNeedsNetwork(networkBoundsRef.current, view) ||
+          networkErrorRef.current !== null)
+      ) {
+        onLoadRef.current(view);
+      }
+    });
     if (!first && !view && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -145,15 +127,8 @@ export default function PlannerMap({
     created.on("load", () => {
       setupPlannerLayers(created, prefsRef.current, originalsRef);
       setReady(true);
-      const b = created.getBounds();
-      if (!b) return;
-      const bounds = {
-        west: b.getWest(),
-        east: b.getEast(),
-        south: b.getSouth(),
-        north: b.getNorth(),
-      };
-      if (!isNetworkSpanTooLarge(bounds)) onLoadRef.current(bounds);
+      const bounds = mapBounds(created);
+      if (bounds && !isNetworkSpanTooLarge(bounds)) onLoadRef.current(bounds);
     });
 
     return () => {
@@ -213,14 +188,8 @@ export default function PlannerMap({
 
   const loadCurrentView = () => {
     if (!map.current) return;
-    const b = map.current.getBounds();
-    if (!b) return;
-    onLoadNetwork({
-      west: b.getWest(),
-      east: b.getEast(),
-      south: b.getSouth(),
-      north: b.getNorth(),
-    });
+    const bounds = mapBounds(map.current);
+    if (bounds) onLoadNetwork(bounds);
   };
 
   const status = networkLoading

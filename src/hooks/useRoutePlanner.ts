@@ -2,7 +2,7 @@
 // signalements ; les actions sont dans usePlannerActions.
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import type { LatLon } from "@/core/geoLines";
+import { boundsContain, type LatLon } from "@/core/geoLines";
 import {
   clearReview,
   newPlannerDraft,
@@ -33,6 +33,7 @@ export function useRoutePlanner() {
   usePlannerDraftPersistence(draft, setDraft);
   const {
     networkWays,
+    networkBounds,
     graph,
     networkLoading,
     networkError,
@@ -58,6 +59,10 @@ export function useRoutePlanner() {
 
   const addWaypoint = useCallback(
     (point: LatLon): boolean => {
+      if (networkLoading) {
+        toast.info("Chargement des sentiers de la zone en cours…");
+        return false;
+      }
       if (!graph || networkWays.length === 0) {
         toast.error("Chargez d'abord les sentiers de la zone.");
         return false;
@@ -75,6 +80,12 @@ export function useRoutePlanner() {
         relaxed = snapped !== null;
       }
       if (!snapped) {
+        if (networkBounds && !boundsContain(networkBounds, point)) {
+          toast.error(
+            "Les sentiers de cette zone ne sont pas encore chargés. Déplacez la carte pour les recharger."
+          );
+          return false;
+        }
         const nearest = nearestTrailWay(
           networkWays,
           point,
@@ -140,7 +151,7 @@ export function useRoutePlanner() {
       });
       return true;
     },
-    [draft, edits, graph, networkWays]
+    [draft, edits, graph, networkBounds, networkLoading, networkWays]
   );
 
   const undoLast = useCallback(() => {
@@ -219,6 +230,7 @@ export function useRoutePlanner() {
     selectedIndex,
     setSelectedIndex,
     networkWays,
+    networkBounds,
     networkLoading,
     networkError,
     loadNetwork,

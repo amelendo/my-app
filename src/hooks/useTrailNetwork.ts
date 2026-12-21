@@ -9,17 +9,19 @@ import { errorMessage } from "@/utils/errorMessage";
 
 export function useTrailNetwork() {
   const [networkWays, setNetworkWays] = useState<TrailWay[]>([]);
+  const [networkBounds, setNetworkBounds] = useState<GeoBounds | null>(null);
   const [graph, setGraph] = useState<TrailGraph | null>(null);
   const [networkLoading, setNetworkLoading] = useState(false);
   const [networkError, setNetworkError] = useState<string | null>(null);
   const loadSeq = useRef(0);
 
   const loadNetwork = useCallback(async (bounds: GeoBounds) => {
+    const seq = ++loadSeq.current;
     if (isNetworkSpanTooLarge(bounds)) {
+      setNetworkLoading(false);
       setNetworkError("Zone trop vaste : zoomez pour charger les sentiers.");
       return;
     }
-    const seq = ++loadSeq.current;
     setNetworkLoading(true);
     setNetworkError(null);
     try {
@@ -27,6 +29,7 @@ export function useTrailNetwork() {
       if (seq !== loadSeq.current) return;
       setNetworkWays(ways);
       setGraph(buildTrailGraph(ways));
+      setNetworkBounds(bounds);
       const plural = ways.length > 1 ? "s" : "";
       toast.success(`${ways.length} sentier${plural} chargé${plural} autour de la zone.`);
     } catch (err) {
@@ -39,5 +42,12 @@ export function useTrailNetwork() {
     }
   }, []);
 
-  return { networkWays, graph, networkLoading, networkError, loadNetwork };
+  return {
+    networkWays,
+    networkBounds,
+    graph,
+    networkLoading,
+    networkError,
+    loadNetwork,
+  };
 }
