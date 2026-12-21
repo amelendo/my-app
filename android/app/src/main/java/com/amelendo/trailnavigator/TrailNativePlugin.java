@@ -207,6 +207,55 @@ public class TrailNativePlugin extends Plugin {
         call.resolve(result);
     }
 
+    /* ------------------- Itinéraire vers le départ ------------------- */
+
+    @PluginMethod
+    public void openDirections(PluginCall call) {
+        Double lat = call.getDouble("lat");
+        Double lon = call.getDouble("lon");
+        if (
+            lat == null ||
+            lon == null ||
+            Double.isNaN(lat) ||
+            Double.isNaN(lon) ||
+            Double.isInfinite(lat) ||
+            Double.isInfinite(lon)
+        ) {
+            call.reject("Coordonnées manquantes.");
+            return;
+        }
+        Context context = getContext();
+        if (context == null) {
+            call.reject("Contexte Android indisponible.");
+            return;
+        }
+        String url = String.format(
+            Locale.US,
+            "https://www.google.com/maps/dir/?api=1&destination=%.6f,%.6f",
+            lat,
+            lon
+        );
+        // Google Maps installé : l'itinéraire s'ouvre directement dans l'application.
+        try {
+            Intent maps = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            maps.setPackage("com.google.android.apps.maps");
+            maps.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(maps);
+            call.resolve();
+            return;
+        } catch (Exception ignored) {
+            // Google Maps absent : on tente le lien d'itinéraire ailleurs.
+        }
+        try {
+            Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(web);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Aucune application de cartes pour ouvrir l'itinéraire.", e);
+        }
+    }
+
     /* ------------------- Autorisations et réglages ------------------- */
 
     private JSObject buildStatus() {

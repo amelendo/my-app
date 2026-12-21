@@ -46,6 +46,7 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
     tracker,
     gps,
     precise,
+    trailhead,
     map,
     mapPrefs,
     setMapPrefs,
@@ -130,6 +131,7 @@ const MapView = ({ track, trackName, resumeInitial }: MapViewProps) => {
               position={position}
               precise={precise}
               nav={nav}
+              trailhead={trailhead}
               onShowMe={showMe}
               onShowAll={freeMode ? undefined : showAll}
             >

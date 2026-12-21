@@ -3,6 +3,8 @@
 import { useState, type ReactNode, type RefObject } from "react";
 import {
   ChevronDown,
+  Footprints,
+  MapPinned,
   Navigation,
   ShieldCheck,
   SlidersHorizontal,
@@ -11,7 +13,9 @@ import PositionStatus from "@/components/map/PositionStatus";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { GpsStatus, LivePosition } from "@/hooks/useLivePosition";
+import type { TrailheadControls } from "@/hooks/useTrailheadTrip";
 import { cn } from "@/lib/utils";
+import { formatDistanceM } from "@/utils/format";
 import type { NavInfo } from "@/utils/navigation";
 
 interface StartPanelProps {
@@ -25,6 +29,7 @@ interface StartPanelProps {
   position: LivePosition | null;
   precise: boolean;
   nav: NavInfo | null;
+  trailhead?: TrailheadControls;
   onShowMe: () => void;
   onShowAll?: () => void;
   children?: ReactNode;
@@ -41,11 +46,14 @@ const StartPanel = ({
   position,
   precise,
   nav,
+  trailhead,
   onShowMe,
   onShowAll,
   children,
 }: StartPanelProps) => {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const canGoToStart = !freeMode && Boolean(trailhead?.start);
+  const returned = canGoToStart && Boolean(trailhead?.returned);
 
   return (
     <div
@@ -62,14 +70,74 @@ const StartPanel = ({
           </h3>
         </div>
 
+        {returned && trailhead && (
+          <div
+            aria-live="polite"
+            className="space-y-1.5 rounded-xl border border-accent/40 bg-accent/10 p-2.5 animate-fade-in"
+          >
+            <p className="text-xs font-semibold text-accent-ink">
+              {trailhead.atTrailhead
+                ? "Vous êtes au départ"
+                : "De retour vers la trace ?"}
+            </p>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              {trailhead.atTrailhead
+                ? "Trace prête : démarrez l'enregistrement quand vous voulez."
+                : trailhead.distanceM !== null
+                  ? `Départ à ${formatDistanceM(trailhead.distanceM)}. Démarrez la trace quand vous y êtes.`
+                  : "Google Maps vous a guidé jusqu'au départ. Démarrez la trace quand vous êtes prêt."}
+            </p>
+            <div className="flex gap-1.5">
+              <Button
+                size="sm"
+                variant="accent"
+                onClick={onStart}
+                className="h-9 flex-1 px-2 text-xs"
+              >
+                <Footprints className="h-3.5 w-3.5" />
+                Démarrer la trace
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={trailhead.dismiss}
+                className="h-9 px-2 text-xs"
+              >
+                Plus tard
+              </Button>
+            </div>
+          </div>
+        )}
+
         <Button
           variant="accent"
           onClick={onStart}
-          className="h-12 w-full text-base"
+          className={cn(
+            "h-12 w-full text-base",
+            returned && "ring-2 ring-accent ring-offset-2 ring-offset-card"
+          )}
         >
           <Navigation className="h-4 w-4 fill-current" />
           Start
         </Button>
+
+        {canGoToStart && trailhead && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={trailhead.go}
+            className="w-full"
+            title="Ouvrir l'itinéraire vers le départ dans Google Maps"
+          >
+            <MapPinned className="h-4 w-4" />
+            Aller au départ
+            {trailhead.distanceM !== null && (
+              <span className="tabular-nums text-muted-foreground">
+                · {formatDistanceM(trailhead.distanceM)}
+              </span>
+            )}
+          </Button>
+        )}
 
         {native && (
           <Button

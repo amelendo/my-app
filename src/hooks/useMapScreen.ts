@@ -12,6 +12,7 @@ import { useMapPrefs } from "@/hooks/useMapPrefs";
 import { useRunSave } from "@/hooks/useRunSave";
 import { useScrollLock } from "@/hooks/useScrollLock";
 import { useTracker } from "@/hooks/useTracker";
+import { useTrailheadTrip } from "@/hooks/useTrailheadTrip";
 import { useTrailMap } from "@/hooks/useTrailMap";
 import { useWeather } from "@/hooks/useWeather";
 import {
@@ -73,6 +74,7 @@ export function useMapScreen({
   } = map;
   useEffect(() => setMapReady(ready), [ready]);
   const precise = position !== null && position.accuracyM <= ACCURACY_MAX_M;
+  const trailhead = useTrailheadTrip(track, position);
 
   const [weatherOpen, setWeatherOpen] = useState(false);
   const weather = useWeather({
@@ -164,6 +166,7 @@ export function useMapScreen({
 
   const beginCourse = () => {
     enterRace();
+    trailhead.dismiss();
     tracker.startTracking(freeMode);
     toast.info(
       native
@@ -234,6 +237,7 @@ export function useMapScreen({
     tracker,
     gps,
     precise,
+    trailhead,
     map,
     mapPrefs,
     setMapPrefs,
