@@ -3,20 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
-import { Layers, Loader2, LocateFixed } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { GeoBounds, LatLon } from "@/core/geoLines";
+import type { PlannerFeedback } from "@/core/plannerGeoJson";
 import type { PieceAssessment } from "@/core/routeQuality";
 import type { SnapPoint } from "@/core/routeRouter";
 import { isNetworkSpanTooLarge, type TrailWay } from "@/core/trailNetwork";
 import { basemapCredits } from "@/core/basemaps";
-import { Button } from "@/components/ui/button";
+import PlannerMapToolbar from "@/components/planner/PlannerMapToolbar";
 import {
   applyPlannerBasemap,
+  setPlannerFeedbackData,
   setPlannerNetworkData,
   setPlannerRouteData,
   setPlannerWaypointsData,
   setupPlannerLayers,
+  WAYPOINTS_LAYER,
 } from "@/hooks/plannerMapLayers";
 import type { OriginalVisibility } from "@/hooks/mapLayers";
 import {
@@ -39,9 +42,12 @@ export interface PlannerMapProps {
   selectedIndex: number | null;
   networkLoading: boolean;
   networkError: string | null;
+  feedback?: PlannerFeedback | null;
   focusPoints?: LatLon[];
   focusKey?: number;
+  onChangePrefs: (prefs: MapPrefs) => void;
   onMapPoint: (point: LatLon) => void;
+  onSelectWaypoint?: (index: number) => void;
   onLoadNetwork: (bounds: GeoBounds) => void;
 }
 
@@ -54,9 +60,12 @@ export default function PlannerMap({
   selectedIndex,
   networkLoading,
   networkError,
+  feedback,
   focusPoints,
   focusKey = 0,
+  onChangePrefs,
   onMapPoint,
+  onSelectWaypoint,
   onLoadNetwork,
 }: PlannerMapProps) {
   const container = useRef<HTMLDivElement>(null);
@@ -65,6 +74,8 @@ export default function PlannerMap({
   const [ready, setReady] = useState(false);
   const onMapPointRef = useRef(onMapPoint);
   onMapPointRef.current = onMapPoint;
+  const onSelectWaypointRef = useRef(onSelectWaypoint);
+  onSelectWaypointRef.current = onSelectWaypoint;
   const onLoadRef = useRef(onLoadNetwork);
   onLoadRef.current = onLoadNetwork;
   const initialFocus = useRef(focusPoints);
@@ -96,6 +107,17 @@ export default function PlannerMap({
     map.current = created;
     created.addControl(new mapboxgl.NavigationControl(), "top-right");
     created.on("click", (event) => {
+      const hits =
+        typeof created.queryRenderedFeatures === "function" && event.point
+          ? created.queryRenderedFeatures(event.point, {
+              layers: [WAYPOINTS_LAYER],
+            })
+          : [];
+      const hit = hits[0]?.properties;
+      if (hit && typeof hit.index === "number" && onSelectWaypointRef.current) {
+        onSelectWaypointRef.current(hit.index);
+        return;
+      }
       onMapPointRef.current({
         lat: event.lngLat.lat,
         lon: event.lngLat.lng,
@@ -160,6 +182,15 @@ export default function PlannerMap({
   }, [ready, waypoints, selectedIndex]);
 
   useEffect(() => {
+    if (!ready || !map.current) return;
+    setPlannerFeedbackData(
+      map.current,
+      feedback?.point ?? null,
+      feedback?.kind ?? "error"
+    );
+  }, [ready, feedback]);
+
+  useEffect(() => {
     if (!ready || !map.current || !focusPoints || focusPoints.length === 0) {
       return;
     }
@@ -206,35 +237,29 @@ export default function PlannerMap({
     <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
       <div className="relative h-[420px] w-full sm:h-[480px]">
         <div ref={container} className="absolute inset-0" />
-        <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-4.25rem)] flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-9 bg-card/95 px-3 text-xs shadow-soft backdrop-blur"
-            onClick={locate}
-          >
-            <LocateFixed className="h-4 w-4" />
-            Ma position
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-9 bg-card/95 px-3 text-xs shadow-soft backdrop-blur"
-            onClick={loadCurrentView}
-            disabled={networkLoading}
-          >
-            {networkLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Layers className="h-4 w-4" />
-            )}
-            Charger les sentiers
-          </Button>
-        </div>
+        <PlannerMapToolbar
+          prefs={prefs}
+          onChangePrefs={onChangePrefs}
+          networkLoading={networkLoading}
+          onLocate={locate}
+          onLoadNetwork={loadCurrentView}
+        />
 
-        <div className="pointer-events-none absolute bottom-3 left-3 right-16 z-10">
+        <div className="pointer-events-none absolute bottom-3 left-3 right-16 z-10 flex flex-col items-start gap-1.5">
+          {feedback && (
+            <span
+              role="status"
+              className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium shadow-sm backdrop-blur-sm ${
+                feedback.kind === "error"
+                  ? "border-destructive/50 bg-card/95 text-destructive"
+                  : feedback.kind === "confirm"
+                  ? "border-warning/60 bg-card/95 text-warning"
+                  : "border-accent/60 bg-card/95 text-accent-ink"
+              }`}
+            >
+              <span className="truncate">{feedback.message}</span>
+            </span>
+          )}
           <span
             className={`inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium shadow-sm backdrop-blur-sm ${
               networkError

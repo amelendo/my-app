@@ -1,11 +1,14 @@
 // Calques Mapbox du planificateur de parcours : réseau de sentiers, portions
 // du parcours colorées par statut de contrôle qualité, sélection et points.
 import type mapboxgl from "mapbox-gl";
+import type { LatLon } from "@/core/geoLines";
 import {
+  feedbackGeoJson,
   routeGeoJson,
   selectedPieceGeoJson,
   trailNetworkGeoJson,
   waypointsGeoJson,
+  type PlannerFeedbackKind,
 } from "@/core/plannerGeoJson";
 import type { PieceAssessment, RouteMapCategory } from "@/core/routeQuality";
 import type { SnapPoint } from "@/core/routeRouter";
@@ -18,6 +21,7 @@ import {
 import type { MapPrefs } from "@/lib/mapPrefs";
 
 export const NETWORK_SOURCE = "tn-network";
+export const NETWORK_CASING_LAYER = "tn-network-casing";
 export const NETWORK_LAYER = "tn-network-line";
 export const ROUTE_SOURCE = "tn-planner-route";
 export const ROUTE_CASING_LAYER = "tn-planner-route-casing";
@@ -25,6 +29,8 @@ export const SELECTED_SOURCE = "tn-planner-selected";
 export const SELECTED_LAYER = "tn-planner-selected-line";
 export const WAYPOINTS_SOURCE = "tn-planner-waypoints";
 export const WAYPOINTS_LAYER = "tn-planner-waypoint-dots";
+export const FEEDBACK_SOURCE = "tn-planner-feedback";
+export const FEEDBACK_LAYER = "tn-planner-feedback-dot";
 
 interface RouteLayerDef {
   category: RouteMapCategory;
@@ -70,14 +76,25 @@ function addPlannerSources(map: mapboxgl.Map): void {
   if (!map.getSource(NETWORK_SOURCE)) {
     map.addSource(NETWORK_SOURCE, { type: "geojson", data: EMPTY });
     map.addLayer({
+      id: NETWORK_CASING_LAYER,
+      type: "line",
+      source: NETWORK_SOURCE,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": "#ffffff",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2.6, 17, 4.6],
+        "line-opacity": 0.55,
+      },
+    });
+    map.addLayer({
       id: NETWORK_LAYER,
       type: "line",
       source: NETWORK_SOURCE,
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
-        "line-color": "#64748b",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1, 17, 2.4],
-        "line-opacity": 0.6,
+        "line-color": "#475569",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.2, 17, 2.4],
+        "line-opacity": 0.8,
       },
     });
   }
@@ -116,6 +133,29 @@ function addPlannerSources(map: mapboxgl.Map): void {
       },
     });
   }
+  if (!map.getSource(FEEDBACK_SOURCE)) {
+    map.addSource(FEEDBACK_SOURCE, { type: "geojson", data: EMPTY });
+    map.addLayer({
+      id: FEEDBACK_LAYER,
+      type: "circle",
+      source: FEEDBACK_SOURCE,
+      paint: {
+        "circle-radius": 9,
+        "circle-color": [
+          "match",
+          ["get", "kind"],
+          "pending",
+          "#f59e0b",
+          "confirm",
+          "#2563eb",
+          "#dc2626",
+        ],
+        "circle-opacity": 0.9,
+        "circle-stroke-color": "#ffffff",
+        "circle-stroke-width": 2.5,
+      },
+    });
+  }
   if (!map.getSource(WAYPOINTS_SOURCE)) {
     map.addSource(WAYPOINTS_SOURCE, { type: "geojson", data: EMPTY });
     map.addLayer({
@@ -123,11 +163,15 @@ function addPlannerSources(map: mapboxgl.Map): void {
       type: "circle",
       source: WAYPOINTS_SOURCE,
       paint: {
+        // "zoom" doit rester l'entrée directe de l'interpolate racine.
         "circle-radius": [
-          "case",
-          ["==", ["get", "selected"], true],
-          ["interpolate", ["linear"], ["zoom"], 11, 6, 15, 10],
-          ["interpolate", ["linear"], ["zoom"], 11, 4, 15, 7],
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          11,
+          ["case", ["==", ["get", "selected"], true], 6, 4],
+          15,
+          ["case", ["==", ["get", "selected"], true], 10, 7],
         ],
         "circle-color": [
           "case",
@@ -196,5 +240,17 @@ export function setPlannerWaypointsData(
     map,
     WAYPOINTS_SOURCE,
     waypointsGeoJson(waypoints, selectedIndex)
+  );
+}
+
+export function setPlannerFeedbackData(
+  map: mapboxgl.Map,
+  point: LatLon | null,
+  kind: PlannerFeedbackKind
+): void {
+  setData(
+    map,
+    FEEDBACK_SOURCE,
+    feedbackGeoJson(point ? { point, kind } : null)
   );
 }
