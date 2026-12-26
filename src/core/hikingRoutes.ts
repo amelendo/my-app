@@ -52,6 +52,14 @@ function readLine(raw: unknown): LatLon[] | null {
   return points.length >= 2 ? points : null;
 }
 
+const PEDESTRIAN_NATURE = "itinéraire de randonnée pédestre";
+
+/** La table contient aussi des itinéraires cyclables ou équestres. */
+function isPedestrianRoute(props: Record<string, unknown>): boolean {
+  if (typeof props.nature !== "string" || !props.nature.trim()) return true;
+  return props.nature.trim().toLowerCase() === PEDESTRIAN_NATURE;
+}
+
 /** Lit une FeatureCollection WFS (LineString / MultiLineString). */
 export function parseHikingRoutes(
   payload: unknown,
@@ -63,6 +71,7 @@ export function parseHikingRoutes(
     if (!isRecord(feature) || !isRecord(feature.geometry)) return;
     const geometry = feature.geometry;
     const props = isRecord(feature.properties) ? feature.properties : {};
+    if (!isPedestrianRoute(props)) return;
     const name =
       typeof props.toponyme === "string" && props.toponyme.trim()
         ? props.toponyme.trim()

@@ -3,6 +3,7 @@
 import {
   ArrowDownUp,
   ArrowLeftRight,
+  CornerDownLeft,
   CornerUpLeft,
   Redo2,
   Repeat2,
@@ -106,6 +107,43 @@ export default function PlannerEditPanel({
         </div>
       </div>
 
+      {planner.branchConfirmation && (
+        <div
+          role="alert"
+          className="space-y-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-xs"
+        >
+          <p className="leading-relaxed">
+            Pour rejoindre ce point, le chemin repasse par le{" "}
+            <strong>
+              point {planner.branchConfirmation.viaIndex + 1}
+              {planner.branchConfirmation.viaIndex === 0 ? " (départ)" : ""}
+            </strong>{" "}
+            déjà posé. Rebroussez chemin pour continuer sur cette branche, ou
+            choisissez un autre point.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 text-xs"
+              onClick={planner.confirmBranch}
+            >
+              <CornerDownLeft className="h-3.5 w-3.5" />
+              Rebrousser chemin
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              onClick={planner.dismissBranch}
+            >
+              Choisir un autre point
+            </Button>
+          </div>
+        </div>
+      )}
+
       {count > 0 && (
         <div className="space-y-2">
           <div
@@ -194,8 +232,10 @@ export default function PlannerEditPanel({
         Cliquez près d'un sentier pour y accrocher un point d'étape : le
         parcours relie les points en suivant le réseau connu. L'accrochage est
         précis à moins de {SNAP_MAX_M} m, puis élargi à {SNAP_RELAXED_MAX_M} m
-        avec un avertissement. Sélectionnez un point pour le supprimer ; Ctrl+Z
-        annule, Ctrl+Maj+Z rétablit.
+        avec un avertissement. Touchez un point sur la carte ou dans la liste
+        pour le sélectionner et le supprimer ; si le trajet repasse par un
+        point déjà posé, confirmez pour rebrousser chemin. Ctrl+Z annule,
+        Ctrl+Maj+Z rétablit.
       </p>
     </Card>
   );

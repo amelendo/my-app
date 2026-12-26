@@ -2,6 +2,7 @@
 // signalements par portion et bibliothèque locale des parcours.
 import { useMemo, useState } from "react";
 import { Library, MapPinned, Pencil } from "lucide-react";
+import KnownRoutesPanel from "@/components/planner/KnownRoutesPanel";
 import PieceList from "@/components/planner/PieceList";
 import PlannerEditPanel from "@/components/planner/PlannerEditPanel";
 import PlannerMap from "@/components/planner/PlannerMap";
@@ -10,6 +11,7 @@ import RouteQualityPanel from "@/components/planner/RouteQualityPanel";
 import RouteStatsBar from "@/components/planner/RouteStatsBar";
 import { Segmented } from "@/components/ui/segmented";
 import type { LatLon } from "@/core/geoLines";
+import type { KnownRoute } from "@/core/knownRoutes";
 import type { SavedRoute } from "@/core/routeDraft";
 import { flattenLegs } from "@/core/routeRouter";
 import { routePointsFromPieces, type RouteElevation } from "@/core/routeStats";
@@ -30,7 +32,7 @@ function savedRoutePoints(route: SavedRoute): LatLon[] {
 
 export default function Routes() {
   const [tab, setTab] = useState<Tab>("planner");
-  const [prefs] = useMapPrefs();
+  const [prefs, setPrefs] = useMapPrefs();
   const [focus, setFocus] = useState<{ points: LatLon[]; key: number } | null>(
     null
   );
@@ -70,6 +72,14 @@ export default function Routes() {
   const handleClearRoute = () => {
     planner.clearRoute();
     setFocus(null);
+  };
+
+  const handleLoadKnownRoute = (route: KnownRoute) => {
+    if (!planner.loadKnownRoute(route)) return;
+    setFocus((f) => ({
+      points: route.points,
+      key: (f?.key ?? 0) + 1,
+    }));
   };
 
   return (
@@ -145,14 +155,24 @@ export default function Routes() {
             selectedIndex={planner.selectedIndex}
             networkLoading={planner.networkLoading}
             networkError={planner.networkError}
+            feedback={planner.clickFeedback}
             focusPoints={focus?.points}
             focusKey={focus?.key ?? 0}
+            onChangePrefs={setPrefs}
             onMapPoint={(point) => {
               planner.addWaypoint(point);
             }}
+            onSelectWaypoint={planner.setSelectedIndex}
             onLoadNetwork={(bounds) => {
               void planner.loadNetwork(bounds);
             }}
+          />
+
+          <KnownRoutesPanel
+            routes={planner.knownRoutes}
+            loading={planner.networkLoading}
+            networkLoaded={planner.networkBounds !== null}
+            onLoad={handleLoadKnownRoute}
           />
 
           <PlannerEditPanel planner={planner} onClear={handleClearRoute} />

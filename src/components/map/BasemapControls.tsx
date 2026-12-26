@@ -9,12 +9,15 @@ interface BasemapControlsProps {
   prefs: MapPrefs;
   onChange: (prefs: MapPrefs) => void;
   hikingLoading?: boolean;
+  /** Masque la case GR/PR quand l'écran n'affiche pas ce calque (planificateur). */
+  showHiking?: boolean;
 }
 
 const BasemapControls = ({
   prefs,
   onChange,
   hikingLoading,
+  showHiking = true,
 }: BasemapControlsProps) => {
   const ign = prefs.basemap === "ign";
   const contoursOn = ign || prefs.contours;
@@ -65,14 +68,16 @@ const BasemapControls = ({
           />
           Courbes{ign ? " (incluses)" : ""}
         </label>
-        <label className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-xs">
-          <input
-            type="checkbox"
-            checked={prefs.hiking}
-            onChange={(e) => onChange({ ...prefs, hiking: e.target.checked })}
-          />
-          GR/PR{hikingLoading ? "…" : ""}
-        </label>
+        {showHiking && (
+          <label className="flex flex-1 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2 py-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={prefs.hiking}
+              onChange={(e) => onChange({ ...prefs, hiking: e.target.checked })}
+            />
+            GR/PR{hikingLoading ? "…" : ""}
+          </label>
+        )}
       </div>
     </section>
   );

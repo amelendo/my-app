@@ -2,7 +2,11 @@
 // signalements ; les actions sont dans usePlannerActions.
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { boundsContain, type LatLon } from "@/core/geoLines";
+import {
+  knownRouteToLeg,
+  listKnownRoutes,
+  type KnownRoute,
+} from "@/core/knownRoutes";
 import {
   clearReview,
   newPlannerDraft,
@@ -13,18 +17,11 @@ import {
   type SavedRoute,
 } from "@/core/routeDraft";
 import { analyzeRoute, type PieceReview } from "@/core/routeQuality";
-import { findBacktrackedWaypoint } from "@/core/routeCoherence";
-import { isClosedLoop } from "@/core/routeEdits";
-import {
-  flattenLegs,
-  nearestTrailWay,
-  routeAlongNetwork,
-  snapToNetwork,
-  SNAP_RELAXED_MAX_M,
-} from "@/core/routeRouter";
+import { flattenLegs } from "@/core/routeRouter";
 import { usePlannerActions } from "@/hooks/usePlannerActions";
 import { usePlannerDraftPersistence } from "@/hooks/usePlannerDraftPersistence";
 import { snapshotOf, usePlannerEdits } from "@/hooks/usePlannerEdits";
+import { usePlannerPlacement } from "@/hooks/usePlannerPlacement";
 import { useTrailNetwork } from "@/hooks/useTrailNetwork";
 
 export function useRoutePlanner() {
@@ -45,8 +42,22 @@ export function useRoutePlanner() {
     graph,
     setSelectedIndex,
   });
+  const placement = usePlannerPlacement({
+    draft,
+    setDraft,
+    graph,
+    networkWays,
+    networkBounds,
+    networkLoading,
+    record: edits.record,
+  });
+  const { addWaypoint, clearPlacement } = placement;
 
   const pieces = useMemo(() => flattenLegs(draft.legs), [draft.legs]);
+  const knownRoutes = useMemo(
+    () => listKnownRoutes(networkWays),
+    [networkWays]
+  );
   const quality = useMemo(
     () => analyzeRoute(pieces, draft.reviews),
     [pieces, draft.reviews]
@@ -57,105 +68,9 @@ export function useRoutePlanner() {
     setDraft((d) => ({ ...d, name }));
   }, []);
 
-  const addWaypoint = useCallback(
-    (point: LatLon): boolean => {
-      if (networkLoading) {
-        toast.info("Chargement des sentiers de la zone en cours…");
-        return false;
-      }
-      if (!graph || networkWays.length === 0) {
-        toast.error("Chargez d'abord les sentiers de la zone.");
-        return false;
-      }
-      if (draft.waypoints.length > 2 && isClosedLoop(draft.waypoints)) {
-        toast.info(
-          "La boucle est déjà fermée : inversez le sens ou créez un nouveau parcours."
-        );
-        return false;
-      }
-      let snapped = snapToNetwork(graph, point);
-      let relaxed = false;
-      if (!snapped) {
-        snapped = snapToNetwork(graph, point, SNAP_RELAXED_MAX_M);
-        relaxed = snapped !== null;
-      }
-      if (!snapped) {
-        if (networkBounds && !boundsContain(networkBounds, point)) {
-          toast.error(
-            "Les sentiers de cette zone ne sont pas encore chargés. Déplacez la carte pour les recharger."
-          );
-          return false;
-        }
-        const nearest = nearestTrailWay(
-          networkWays,
-          point,
-          SNAP_RELAXED_MAX_M
-        );
-        if (nearest?.way.access === "forbidden") {
-          toast.error(
-            "Le sentier le plus proche est en accès interdit ou privé : il ne peut pas être emprunté."
-          );
-        } else {
-          toast.error(
-            `Aucun sentier praticable à moins de ${SNAP_RELAXED_MAX_M} m. Zoomez ou rechargez la zone.`
-          );
-        }
-        return false;
-      }
-      if (relaxed) {
-        toast.warning(
-          `Point accroché au sentier le plus proche, à ${Math.round(
-            snapped.distanceM
-          )} m du clic. Vérifiez sa position sur la carte.`
-        );
-      }
-      const prev = draft.waypoints[draft.waypoints.length - 1];
-      if (!prev) {
-        setDraft({
-          ...draft,
-          waypoints: [snapped],
-          elevation: undefined,
-          updatedAt: Date.now(),
-        });
-        return true;
-      }
-      const leg = routeAlongNetwork(graph, prev, snapped);
-      if (!leg) {
-        toast.error("Aucun chemin connu pour relier ce point au précédent.");
-        return false;
-      }
-      if (leg.pieces.length === 0) {
-        toast.info("Ce point est au même endroit que le précédent.");
-        return false;
-      }
-      const backtrack = findBacktrackedWaypoint(leg, draft.waypoints);
-      if (backtrack !== null) {
-        toast.error(
-          `Ce point n'est pas dans la continuité : le chemin reviendrait au point ${
-            backtrack + 1
-          }. Choisissez un point sur la même branche ou utilisez « Fermer la boucle ».`
-        );
-        return false;
-      }
-      edits.record(snapshotOf(draft));
-      const legs = [...draft.legs, leg];
-      setDraft({
-        ...draft,
-        waypoints: [...draft.waypoints, snapped],
-        legs,
-        reviews: normalizeReviews(draft.reviews, flattenLegs(legs).length),
-        elevation: undefined,
-        status: "draft",
-        proposedAt: undefined,
-        updatedAt: Date.now(),
-      });
-      return true;
-    },
-    [draft, edits, graph, networkBounds, networkLoading, networkWays]
-  );
-
   const undoLast = useCallback(() => {
     if (draft.waypoints.length === 0) return;
+    clearPlacement();
     edits.record(snapshotOf(draft));
     const waypoints = draft.waypoints.slice(0, -1);
     const legs = draft.legs.slice(0, Math.max(0, waypoints.length - 1));
@@ -170,9 +85,10 @@ export function useRoutePlanner() {
       updatedAt: Date.now(),
     });
     setSelectedIndex(null);
-  }, [draft, edits]);
+  }, [clearPlacement, draft, edits]);
 
   const clearRoute = useCallback(() => {
+    clearPlacement();
     const hasContent =
       draft.waypoints.length > 0 ||
       draft.legs.length > 0 ||
@@ -180,7 +96,7 @@ export function useRoutePlanner() {
     if (hasContent) edits.record(snapshotOf(draft));
     setDraft(newPlannerDraft(draft.name));
     setSelectedIndex(null);
-  }, [draft, edits]);
+  }, [clearPlacement, draft, edits]);
 
   const updateReview = useCallback(
     (index: number, flag: keyof PieceReview, value: boolean) => {
@@ -216,11 +132,39 @@ export function useRoutePlanner() {
 
   const loadSavedRoute = useCallback(
     (route: SavedRoute) => {
+      clearPlacement();
       setDraft(toPlannerDraft(route));
       setSelectedIndex(null);
       edits.resetHistory();
     },
-    [edits]
+    [clearPlacement, edits]
+  );
+
+  /** Charge un parcours connu comme base modifiable (annulable si un tracé existait). */
+  const loadKnownRoute = useCallback(
+    (route: KnownRoute): boolean => {
+      const built = knownRouteToLeg(route);
+      if (!built) {
+        toast.error("Ce parcours connu n'a pas de tracé exploitable.");
+        return false;
+      }
+      clearPlacement();
+      const hasContent =
+        draft.waypoints.length > 0 ||
+        draft.legs.length > 0 ||
+        draft.reviews.length > 0;
+      if (hasContent) edits.record(snapshotOf(draft));
+      setDraft({
+        ...newPlannerDraft(route.name),
+        waypoints: built.waypoints,
+        legs: [built.leg],
+        reviews: normalizeReviews([], built.leg.pieces.length),
+      });
+      setSelectedIndex(null);
+      toast.success(`Parcours connu chargé : ${route.name}.`);
+      return true;
+    },
+    [clearPlacement, draft, edits]
   );
 
   return {
@@ -236,11 +180,17 @@ export function useRoutePlanner() {
     loadNetwork,
     setName,
     addWaypoint,
+    clickFeedback: placement.feedback,
+    branchConfirmation: placement.branch,
+    confirmBranch: placement.confirmBranch,
+    dismissBranch: placement.dismissBranch,
     undoLast,
     clearRoute,
     updateReview,
     resetPieceReview,
     loadSavedRoute,
+    knownRoutes,
+    loadKnownRoute,
     canUndo: edits.canUndo,
     canRedo: edits.canRedo,
     canCloseLoop: edits.canCloseLoop,

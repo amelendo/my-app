@@ -1,8 +1,17 @@
 // Données GeoJSON du planificateur : réseau de sentiers, portions du parcours
 // classées par statut, portion sélectionnée et points d'accrochage.
+import type { LatLon } from "@/core/geoLines";
 import type { PieceAssessment } from "@/core/routeQuality";
 import type { SnapPoint } from "@/core/routeRouter";
 import type { TrailWay } from "@/core/trailNetwork";
+
+export type PlannerFeedbackKind = "pending" | "error" | "confirm";
+
+export interface PlannerFeedback {
+  point: LatLon;
+  kind: PlannerFeedbackKind;
+  message: string;
+}
 
 const EMPTY: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
@@ -64,6 +73,26 @@ export function selectedPieceGeoJson(
     type: "FeatureCollection",
     features: [
       lineFeature(assessment.piece.points, { index: assessment.index }),
+    ],
+  };
+}
+
+/** Point cliqué en attente, refusé ou à confirmer, pour un retour visuel. */
+export function feedbackGeoJson(
+  feedback: Pick<PlannerFeedback, "point" | "kind"> | null
+): GeoJSON.FeatureCollection {
+  if (!feedback) return EMPTY;
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: { kind: feedback.kind },
+        geometry: {
+          type: "Point",
+          coordinates: [feedback.point.lon, feedback.point.lat],
+        },
+      },
     ],
   };
 }
