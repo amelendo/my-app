@@ -194,6 +194,38 @@ export function analyzeRoute(
   };
 }
 
+/** Le contrôle qualité est optionnel : un parcours non vide reste téléchargeable. */
+export function canDownloadRoute(quality: RouteQuality): boolean {
+  return quality.level !== "empty" && quality.assessments.length > 0;
+}
+
+function formatMeters(m: number): string {
+  return `${Math.round(m).toLocaleString("fr-FR")} m`;
+}
+
+/**
+ * Avertissement à confirmer avant de télécharger un parcours dont le contrôle
+ * qualité n'est pas complet. `null` si le parcours est faisable ou vide.
+ */
+export function routeDownloadWarning(quality: RouteQuality): string | null {
+  if (!canDownloadRoute(quality) || quality.canDo) return null;
+  const parts = [...quality.hardBlockers];
+  if (quality.toScout.length > 0) {
+    const toScoutM = quality.toScout.reduce((sum, a) => sum + a.distanceM, 0);
+    parts.push(
+      `${quality.toScout.length} portion${
+        quality.toScout.length > 1 ? "s" : ""
+      } à reconnaître (${formatMeters(toScoutM)})`
+    );
+  }
+  const details = parts.length > 0 ? `${parts.join(" ; ")}. ` : "";
+  return (
+    `${details}Le contrôle qualité est incomplet, mais la navigation reste ` +
+    "possible sur ce parcours non vérifié : vérifiez l'accès et le tracé " +
+    "avant de partir, et signalez tout problème rencontré."
+  );
+}
+
 export interface GPXTrackOptions {
   /** Bilan de dénivelé (gain/perte) attaché à la trace. */
   elevation?: RouteElevation;

@@ -2,10 +2,13 @@ import { Capacitor } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { TrackPoint } from "./gpxParser";
+import { distanceMeters } from "@/utils/navigation";
 
 const GPX_NAMESPACE = "http://www.topografix.com/GPX/1/1";
 const XSI_NAMESPACE = "http://www.w3.org/2001/XMLSchema-instance";
 const GPX_SCHEMA_URL = "http://www.topografix.com/GPX/1/1/gpx.xsd";
+const SITE_URL = "https://my-app-ochre-mu-84.vercel.app";
+const TRACK_TYPE = "hiking";
 
 /** Retire les caractères de contrôle interdits en XML 1.0. */
 function stripInvalidXmlChars(text: string): string {
@@ -27,12 +30,90 @@ function escapeXml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/** Heure ISO, depuis un horodatage en ms ou une date déjà au format texte. */
-function toIsoTime(time: TrackPoint["time"]): string | null {
+/** Horodatage en ms, depuis un nombre ou une date déjà au format texte. */
+function toTimeMs(time: TrackPoint["time"]): number | null {
   if (time === undefined || time === "") return null;
   const ms = Number(time);
   const date = new Date(Number.isNaN(ms) ? time : ms);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  const value = date.getTime();
+  return Number.isNaN(value) ? null : value;
+}
+
+/** Durée estimée entre deux points pour un parcours planifié (allure randonnée). */
+function stepMsBetween(a: TrackPoint, b: TrackPoint): number {
+  const ms = Math.round((distanceMeters(a, b) / 1.2) * 1000);
+  return Math.min(120_000, Math.max(1_000, ms));
+}
+
+/**
+ * Complète les horodatages manquants sans jamais modifier un horodatage réel.
+ * Garmin Connect exige un `<time>` sur chaque point ; Komoot et Visorando
+ * acceptent mieux les traces horodatées et strictement croissantes.
+ */
+function fillMissingTimes(
+  points: TrackPoint[],
+  realTimes: Array<number | null>
+): number[] {
+  const count = points.length;
+  const times: Array<number | null> = [...realTimes];
+  const firstReal = realTimes.findIndex((t) => t !== null);
+
+  if (firstReal === -1) {
+    const filled = new Array<number>(count);
+    let cursor = Date.now();
+    filled[count - 1] = cursor;
+    for (let i = count - 2; i >= 0; i--) {
+      cursor -= stepMsBetween(points[i], points[i + 1]);
+      filled[i] = cursor;
+    }
+    return filled;
+  }
+
+  for (let i = firstReal - 1; i >= 0; i--) {
+    times[i] =
+      (times[i + 1] as number) - stepMsBetween(points[i], points[i + 1]);
+  }
+
+  let index = firstReal;
+  while (index < count) {
+    let nextReal = -1;
+    for (let j = index + 1; j < count; j++) {
+      if (times[j] !== null) {
+        nextReal = j;
+        break;
+      }
+    }
+    if (nextReal === -1) {
+      for (let j = index + 1; j < count; j++) {
+        times[j] =
+          (times[j - 1] as number) + stepMsBetween(points[j - 1], points[j]);
+      }
+      break;
+    }
+    const missing = nextReal - index - 1;
+    if (missing > 0) {
+      const left = times[index] as number;
+      const right = times[nextReal] as number;
+      const span = right - left;
+      if (span > missing) {
+        for (let k = 0; k < missing; k++) {
+          const target = Math.round(left + (span * (k + 1)) / (missing + 1));
+          const latest = right - (missing - k);
+          const previous = k === 0 ? left : (times[index + k] as number);
+          const value = Math.max(previous + 1, Math.min(target, latest));
+          times[index + 1 + k] = value;
+        }
+      } else {
+        // Pas assez de place entre deux horodatages réels : on garde les
+        // horodatages réels tels quels et on reste croissant.
+        for (let k = 0; k < missing; k++) {
+          times[index + 1 + k] = left + k + 1;
+        }
+      }
+    }
+    index = nextReal;
+  }
+  return times as number[];
 }
 
 /** Altitude GPX : uniquement un nombre fini, arrondi au décimètre. */
@@ -58,20 +139,23 @@ export function buildGpx(points: TrackPoint[], name: string): string {
     throw new Error("Points invalides pour l'export GPX");
   }
 
-  const lines: string[] = [];
+  const valid: TrackPoint[] = [];
   for (const p of points) {
-    if (!p || typeof p !== "object" || !hasValidCoords(p)) continue;
-    const iso = toIsoTime(p.time);
-    const time = iso ? `<time>${iso}</time>` : "";
-    lines.push(
+    if (p && typeof p === "object" && hasValidCoords(p)) valid.push(p);
+  }
+  if (valid.length === 0) {
+    throw new Error("Points invalides pour l'export GPX");
+  }
+
+  const times = fillMissingTimes(valid, valid.map((p) => toTimeMs(p.time)));
+  const lines = valid.map((p, index) => {
+    const time = `<time>${new Date(times[index]).toISOString()}</time>`;
+    return (
       `      <trkpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(
         7
       )}">${formatEle(p.ele)}${time}</trkpt>`
     );
-  }
-  if (lines.length === 0) {
-    throw new Error("Points invalides pour l'export GPX");
-  }
+  });
 
   const rawName = typeof name === "string" ? name.trim() : "";
   const safeName = escapeXml(rawName || "Parcours");
@@ -81,10 +165,19 @@ export function buildGpx(points: TrackPoint[], name: string): string {
 <gpx version="1.1" creator="Trail Navigator" xmlns="${GPX_NAMESPACE}" xmlns:xsi="${XSI_NAMESPACE}" xsi:schemaLocation="${GPX_NAMESPACE} ${GPX_SCHEMA_URL}">
   <metadata>
     <name>${safeName}</name>
+    <author>
+      <link href="${SITE_URL}">
+        <text>Trail Navigator</text>
+      </link>
+    </author>
+    <link href="${SITE_URL}">
+      <text>Trail Navigator</text>
+    </link>
     <time>${createdAt}</time>
   </metadata>
   <trk>
     <name>${safeName}</name>
+    <type>${TRACK_TYPE}</type>
     <trkseg>
 `;
 

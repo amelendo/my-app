@@ -1,18 +1,24 @@
 // Panneau de contrôle qualité : niveau, statistiques, blocages et actions
 // (faire le parcours, proposer, enregistrer, exporter en GPX).
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   BadgeCheck,
   Download,
   Footprints,
+  HardDriveDownload,
   Save,
   ShieldCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import type { RouteQuality } from "@/core/routeQuality";
+import {
+  routeDownloadWarning,
+  type RouteQuality,
+} from "@/core/routeQuality";
 import type { RouteStatus } from "@/core/routeDraft";
 import { cn } from "@/lib/utils";
+import RouteDownloadConfirm from "@/components/planner/RouteDownloadConfirm";
 import {
   formatKm,
   formatMeters,
@@ -28,6 +34,7 @@ interface RouteQualityPanelProps {
   onSaveDraft: () => void;
   onPropose: () => void;
   onStart: () => void;
+  onDownload: () => void;
   onExport: () => void;
 }
 
@@ -60,8 +67,14 @@ export default function RouteQualityPanel({
   onSaveDraft,
   onPropose,
   onStart,
+  onDownload,
   onExport,
 }: RouteQualityPanelProps) {
+  const [confirmingDownload, setConfirmingDownload] = useState(false);
+  const downloadWarning = routeDownloadWarning(quality);
+  useEffect(() => {
+    setConfirmingDownload(false);
+  }, [quality]);
   const badge = LEVEL_LABELS[quality.level];
   const chips: string[] = [];
   if (quality.totalM > 0) chips.push(`Distance : ${formatKm(quality.totalM)}`);
@@ -82,7 +95,7 @@ export default function RouteQualityPanel({
           <div>
             <h2 className="text-base font-bold tracking-tight">Contrôle qualité</h2>
             <p className="text-xs text-muted-foreground">
-              Obligatoire avant de faire ou de proposer un parcours
+              Recommandé avant de naviguer ; exigé pour « Proposer »
             </p>
           </div>
         </div>
@@ -127,6 +140,37 @@ export default function RouteQualityPanel({
             </span>
           ))}
         </div>
+      )}
+
+      <Button
+        type="button"
+        size="sm"
+        variant="secondary"
+        className="h-10 w-full"
+        disabled={!hasRoute}
+        title={
+          hasRoute
+            ? "Télécharger le parcours sur le téléphone pour naviguer, même si le contrôle qualité n'est pas complet"
+            : "Placez d'abord des points sur les sentiers"
+        }
+        onClick={() => {
+          if (downloadWarning) setConfirmingDownload(true);
+          else onDownload();
+        }}
+      >
+        <HardDriveDownload className="h-4 w-4" />
+        Télécharger le parcours
+      </Button>
+
+      {confirmingDownload && downloadWarning && (
+        <RouteDownloadConfirm
+          warning={downloadWarning}
+          onConfirm={() => {
+            setConfirmingDownload(false);
+            onDownload();
+          }}
+          onCancel={() => setConfirmingDownload(false)}
+        />
       )}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

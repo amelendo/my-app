@@ -14,7 +14,11 @@ import {
   type RouteStatus,
   type SavedRoute,
 } from "@/core/routeDraft";
-import { analyzeRoute, type RouteQuality } from "@/core/routeQuality";
+import {
+  analyzeRoute,
+  canDownloadRoute,
+  type RouteQuality,
+} from "@/core/routeQuality";
 import { flattenLegs, type RoutePiece } from "@/core/routeRouter";
 import type { RouteElevation } from "@/core/routeStats";
 import { clearPlannerDraft } from "@/lib/plannerDraftStore";
@@ -112,14 +116,9 @@ export function usePlannerActions({
     [persist, quality.canPropose]
   );
 
-  const startRoute = useCallback(
+  /** Enregistre le brouillon puis lance la navigation sur le téléphone. */
+  const launchCurrentRoute = useCallback(
     async (elevation?: RouteElevation | null) => {
-      if (!quality.canDo) {
-        toast.error(
-          "Contrôle qualité non satisfait : parcours impossible à faire."
-        );
-        return;
-      }
       const name = draft.name.trim() || "Parcours";
       const snapshot = elevation ?? draft.elevation;
       const saved = buildSavedRoute(
@@ -141,7 +140,32 @@ export function usePlannerActions({
         toast.error(errorMessage(err, "Lancement impossible."));
       }
     },
-    [draft, navigate, pieces, quality.canDo, setDraft]
+    [draft, navigate, pieces, setDraft]
+  );
+
+  const startRoute = useCallback(
+    async (elevation?: RouteElevation | null) => {
+      if (!quality.canDo) {
+        toast.error(
+          "Contrôle qualité non satisfait : parcours impossible à faire."
+        );
+        return;
+      }
+      await launchCurrentRoute(elevation);
+    },
+    [launchCurrentRoute, quality.canDo]
+  );
+
+  /** Télécharge le parcours pour naviguer, sans exiger le contrôle qualité. */
+  const downloadRoute = useCallback(
+    async (elevation?: RouteElevation | null) => {
+      if (!canDownloadRoute(quality)) {
+        toast.error("Le parcours est vide.");
+        return;
+      }
+      await launchCurrentRoute(elevation);
+    },
+    [launchCurrentRoute, quality]
   );
 
   const startSavedRoute = useCallback(
@@ -151,6 +175,28 @@ export function usePlannerActions({
         toast.error(
           "Parcours non faisable en l'état : consultez le contrôle qualité."
         );
+        return;
+      }
+      try {
+        await launchRouteTrack(
+          route.name,
+          routePieces,
+          trackOptionsForRoute(route)
+        );
+        navigate("/");
+      } catch (err) {
+        toast.error(errorMessage(err, "Lancement impossible."));
+      }
+    },
+    [navigate]
+  );
+
+  /** Téléchargement d'un parcours enregistré : le contrôle qualité est optionnel. */
+  const downloadSavedRoute = useCallback(
+    async (route: SavedRoute) => {
+      const routePieces = flattenLegs(route.legs);
+      if (!canDownloadRoute(analyzeRoute(routePieces, route.reviews))) {
+        toast.error("Le parcours est vide.");
         return;
       }
       try {
@@ -194,7 +240,9 @@ export function usePlannerActions({
     saveDraft,
     proposeRoute,
     startRoute,
+    downloadRoute,
     startSavedRoute,
+    downloadSavedRoute,
     exportCurrentGpx,
   };
 }

@@ -1,6 +1,10 @@
 // Téléchargement du réseau de sentiers d'une zone : itinéraires officiels
-// GR/PR, chemins OSM et routes/sentiers BD TOPO (accès et fréquentation).
+// GR/PR (BD TOPO et relations OSM), chemins OSM et routes/sentiers BD TOPO.
 import type { GeoBounds } from "@/core/geoLines";
+import {
+  buildOsmHikingRoutesQuery,
+  parseOsmHikingRoutes,
+} from "@/core/osmHikingRoutes";
 import {
   buildTrailNetworkQuery,
   officialTrailWays,
@@ -48,32 +52,64 @@ async function fetchOsmNetwork(bounds: GeoBounds): Promise<TrailWay[]> {
     : new Error("Overpass indisponible");
 }
 
+async function fetchOsmHikingRelations(bounds: GeoBounds): Promise<TrailWay[]> {
+  const query = buildOsmHikingRoutesQuery(bounds);
+  let lastError: unknown = null;
+  let answered = false;
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const payload = await fetchJson(
+        `${endpoint}?data=${encodeURIComponent(query)}`,
+        30_000
+      );
+      answered = true;
+      const ways = parseOsmHikingRoutes(payload, 20);
+      if (ways.length > 0) return ways;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (answered) return [];
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Overpass indisponible");
+}
+
 /**
- * Réseau complet autour d'une zone : itinéraires officiels (BD TOPO), chemins
- * OSM et routes/sentiers BD TOPO sont tentés en parallèle. Les trois sources
- * se complètent : une tuile IGN peut montrer un sentier absent d'OSM mais
- * présent dans la BD TOPO. L'une des sources suffit si les autres échouent.
+ * Réseau complet autour d'une zone : itinéraires officiels (BD TOPO et
+ * relations OSM), chemins OSM et routes/sentiers BD TOPO sont tentés en
+ * parallèle. Les sources se complètent : la BD TOPO peut montrer un sentier
+ * absent d'OSM, et les relations OSM nommées enrichissent les parcours connus.
+ * L'une des sources suffit si les autres échouent.
  */
 export async function fetchTrailNetwork(
   bounds: GeoBounds
 ): Promise<TrailWay[]> {
-  const [osmResult, officialResult, roadsResult] = await Promise.allSettled([
-    Promise.resolve().then(() => fetchOsmNetwork(bounds)),
-    Promise.resolve()
-      .then(() => fetchHikingAround(bounds))
-      .then(officialTrailWays),
-    Promise.resolve()
-      .then(() => fetchRoadsAround(bounds))
-      .then(roadsToTrailWays),
-  ]);
+  const [osmResult, officialResult, roadsResult, osmRoutesResult] =
+    await Promise.allSettled([
+      Promise.resolve().then(() => fetchOsmNetwork(bounds)),
+      Promise.resolve()
+        .then(() => fetchHikingAround(bounds))
+        .then(officialTrailWays),
+      Promise.resolve()
+        .then(() => fetchRoadsAround(bounds))
+        .then(roadsToTrailWays),
+      Promise.resolve().then(() => fetchOsmHikingRelations(bounds)),
+    ]);
   const ways: TrailWay[] = [];
   if (officialResult.status === "fulfilled") ways.push(...officialResult.value);
+  if (osmRoutesResult.status === "fulfilled") {
+    ways.push(...osmRoutesResult.value);
+  }
   if (osmResult.status === "fulfilled") ways.push(...osmResult.value);
   if (roadsResult.status === "fulfilled") ways.push(...roadsResult.value);
   if (ways.length === 0) {
-    const firstError = [osmResult, officialResult, roadsResult].find(
-      (result) => result.status === "rejected"
-    );
+    const firstError = [
+      osmResult,
+      officialResult,
+      roadsResult,
+      osmRoutesResult,
+    ].find((result) => result.status === "rejected");
     if (firstError && firstError.status === "rejected") {
       const reason: unknown = firstError.reason;
       if (reason instanceof Error) throw reason;

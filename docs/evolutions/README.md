@@ -13,6 +13,7 @@ Base analysée : commit `1c29195` du 13/09/2026.
 | 6 | Cartes réellement hors ligne | Remplace un cache de tuiles non garanti | Grand |
 | 7 | Suivi en direct par les proches | Partage de position, zones blanches comprises | Grand |
 | 8 | Terrain | Retour au départ, SOS, montée en cours, rappels boire et manger | Moyen |
+| 9 | Atelier : tracer d'un geste | Boucles et tracés sur mesure en un geste, aimantés sur les sentiers | Moyen |
 
 Les lots 0, 1 et 2 sont faits. Continuer par 8-A et 8-B (courts, utiles tout de suite), puis le lot 3.
  Chaque lot indique ses dépendances.

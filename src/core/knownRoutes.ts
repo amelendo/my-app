@@ -1,6 +1,8 @@
-// Parcours connus : itinéraires officiels (BD TOPO IGN) réunis par itinéraire
-// et reconstitués en un tracé continu utilisable comme base dans l'atelier.
+// Parcours connus : itinéraires officiels (BD TOPO IGN et relations OSM)
+// réunis par itinéraire et reconstitués en un tracé continu utilisable comme
+// base dans l'atelier. Les itinéraires d'escalade sont écartés.
 import type { LatLon } from "@/core/geoLines";
+import { isClimbingRoute } from "@/core/routeExclusions";
 import {
   buildKnownParts,
   findContinuousTrail,
@@ -87,7 +89,10 @@ function composeRoute(
   return { id, name, distanceM, officialM, pieces, points };
 }
 
-/** Liste les parcours connus (itinéraires officiels nommés) d'un réseau. */
+/**
+ * Liste les parcours connus (itinéraires officiels nommés, BD TOPO ou OSM)
+ * d'un réseau.
+ */
 export function listKnownRoutes(ways: TrailWay[]): KnownRoute[] {
   const routes: KnownRoute[] = [];
   for (const [id, group] of groupOfficialWays(ways)) {
@@ -95,7 +100,7 @@ export function listKnownRoutes(ways: TrailWay[]): KnownRoute[] {
     const name = group
       .map((way) => way.name?.trim())
       .find((value): value is string => Boolean(value));
-    if (!name) continue;
+    if (!name || isClimbingRoute(name)) continue;
     const { parts, nodes } = buildKnownParts(group);
     const trail = findContinuousTrail(parts, nodes);
     if (!trail || trail.edges.length === 0) continue;

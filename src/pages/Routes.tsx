@@ -185,6 +185,7 @@ export default function Routes() {
             onSaveDraft={() => void planner.saveDraft(elevationSnapshot)}
             onPropose={() => void planner.proposeRoute(elevationSnapshot)}
             onStart={() => void planner.startRoute(elevationSnapshot)}
+            onDownload={() => void planner.downloadRoute(elevationSnapshot)}
             onExport={() => void planner.exportCurrentGpx(elevationSnapshot)}
           />
 
@@ -207,6 +208,7 @@ export default function Routes() {
             version={planner.libraryVersion}
             onOpen={handleOpenSaved}
             onStart={(route) => void planner.startSavedRoute(route)}
+            onDownload={(route) => void planner.downloadSavedRoute(route)}
             onCreateNew={handleCreateNew}
           />
         </div>

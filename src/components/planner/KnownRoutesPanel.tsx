@@ -1,5 +1,5 @@
 // Parcours connus autour de la zone : itinéraires officiels balisés (BD TOPO
-// IGN) à charger comme base modifiable dans le planificateur.
+// IGN et OpenStreetMap) à charger comme base modifiable dans le planificateur.
 import { Loader2, Route as RouteIcon, Signpost } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -29,8 +29,8 @@ export default function KnownRoutesPanel({
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             Itinéraires officiels balisés repérés autour de la zone chargée
-            (IGN BD TOPO). Chargez-en un comme base, puis modifiez-le librement
-            sur la carte.
+            (IGN BD TOPO et OpenStreetMap, hors escalade). Chargez-en un comme
+            base, puis modifiez-le librement sur la carte.
           </p>
         </div>
         {loading && (

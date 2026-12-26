@@ -1,5 +1,6 @@
 // Sentiers de randonnée (BD TOPO IGN via WFS, GeoJSON) : lecture et simplification.
 import { simplifyLine, type GeoBounds, type LatLon } from "@/core/geoLines";
+import { isClimbingRoute } from "@/core/routeExclusions";
 
 export interface HikingLine {
   id: string;
@@ -80,6 +81,7 @@ export function parseHikingRoutes(
         : typeof props.name === "string" && props.name.trim()
         ? props.name.trim()
         : undefined;
+    if (isClimbingRoute(name, props)) return;
     const baseId =
       typeof feature.id === "string" || typeof feature.id === "number"
         ? String(feature.id)

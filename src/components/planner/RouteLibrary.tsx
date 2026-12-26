@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Download,
   Footprints,
+  HardDriveDownload,
   Loader2,
   Pencil,
   Route as RouteIcon,
@@ -13,13 +14,19 @@ import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { SavedRoute } from "@/core/routeDraft";
-import { analyzeRoute, buildGPXTrack } from "@/core/routeQuality";
+import {
+  analyzeRoute,
+  buildGPXTrack,
+  canDownloadRoute,
+  routeDownloadWarning,
+} from "@/core/routeQuality";
 import { flattenLegs } from "@/core/routeRouter";
 import { trackOptionsForRoute } from "@/lib/routeLaunch";
 import { deleteRoute, listRoutes } from "@/lib/routeStore";
 import { exportToGpx } from "@/utils/exportGpx";
 import { errorMessage } from "@/utils/errorMessage";
 import { cn } from "@/lib/utils";
+import RouteDownloadConfirm from "@/components/planner/RouteDownloadConfirm";
 import {
   formatKm,
   formatMeters,
@@ -31,6 +38,7 @@ interface RouteLibraryProps {
   version: number;
   onOpen: (route: SavedRoute) => void;
   onStart: (route: SavedRoute) => void;
+  onDownload: (route: SavedRoute) => void;
   onCreateNew: () => void;
 }
 
@@ -46,10 +54,12 @@ export default function RouteLibrary({
   version,
   onOpen,
   onStart,
+  onDownload,
   onCreateNew,
 }: RouteLibraryProps) {
   const [routes, setRoutes] = useState<SavedRoute[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,6 +145,7 @@ export default function RouteLibrary({
         const pieces = flattenLegs(route.legs);
         const quality = analyzeRoute(pieces, route.reviews);
         const level = LEVEL_LABELS[quality.level];
+        const warning = routeDownloadWarning(quality);
         return (
           <Card key={route.id} className="space-y-3 p-4">
             <div className="flex items-start justify-between gap-3">
@@ -213,6 +224,25 @@ export default function RouteLibrary({
               <Button
                 type="button"
                 size="sm"
+                variant="secondary"
+                className="h-9 text-xs"
+                disabled={!canDownloadRoute(quality)}
+                title={
+                  canDownloadRoute(quality)
+                    ? "Télécharger sur le téléphone pour naviguer, même si le contrôle qualité n'est pas complet"
+                    : "Parcours vide"
+                }
+                onClick={() => {
+                  if (warning) setConfirmId(route.id);
+                  else onDownload(route);
+                }}
+              >
+                <HardDriveDownload className="h-3.5 w-3.5" />
+                Télécharger
+              </Button>
+              <Button
+                type="button"
+                size="sm"
                 variant="outline"
                 className="h-9 text-xs"
                 onClick={() => void handleExport(route)}
@@ -231,6 +261,18 @@ export default function RouteLibrary({
                 <Trash2 className="h-4 w-4 text-destructive" />
               </Button>
             </div>
+
+            {confirmId === route.id && warning && (
+              <RouteDownloadConfirm
+                warning={warning}
+                compact
+                onConfirm={() => {
+                  setConfirmId(null);
+                  onDownload(route);
+                }}
+                onCancel={() => setConfirmId(null)}
+              />
+            )}
           </Card>
         );
       })}
