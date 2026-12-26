@@ -1,5 +1,9 @@
 // Sentiers de randonnée (BD TOPO IGN via WFS, GeoJSON) : lecture et simplification.
-import { simplifyLine, type GeoBounds, type LatLon } from "@/core/geoLines";
+import {
+  simplifyLinesKeepingJunctions,
+  type GeoBounds,
+  type LatLon,
+} from "@/core/geoLines";
 import { isClimbingRoute } from "@/core/routeExclusions";
 
 export interface HikingLine {
@@ -67,7 +71,11 @@ export function parseHikingRoutes(
   minStepM = 15
 ): HikingLine[] {
   if (!isRecord(payload) || !Array.isArray(payload.features)) return [];
-  const lines: HikingLine[] = [];
+  const pending: Array<{
+    id: string;
+    name: string | undefined;
+    raw: LatLon[];
+  }> = [];
   payload.features.forEach((feature, index) => {
     if (!isRecord(feature) || !isRecord(feature.geometry)) return;
     const geometry = feature.geometry;
@@ -96,14 +104,18 @@ export function parseHikingRoutes(
     rawLines.forEach((rawLine, lineIndex) => {
       const raw = readLine(rawLine);
       if (!raw) return;
-      const simplified = simplifyLine(raw, minStepM);
-      if (simplified.length < 2) return;
-      lines.push({
-        id: `${baseId}-${lineIndex}`,
-        name,
-        points: simplified,
-      });
+      pending.push({ id: `${baseId}-${lineIndex}`, name, raw });
     });
+  });
+  const simplified = simplifyLinesKeepingJunctions(
+    pending.map((item) => item.raw),
+    minStepM
+  );
+  const lines: HikingLine[] = [];
+  pending.forEach((item, position) => {
+    const points = simplified[position];
+    if (points.length < 2) return;
+    lines.push({ id: item.id, name: item.name, points });
   });
   return lines;
 }

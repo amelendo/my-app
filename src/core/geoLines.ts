@@ -135,6 +135,55 @@ export function simplifyLine<T extends LatLon>(
   return kept;
 }
 
+function vertexKey(p: LatLon): string {
+  return `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
+}
+
+/**
+ * Simplifie un ensemble de lignes en gardant toujours les sommets partagés par
+ * au moins deux lignes (jonctions du réseau). Sans eux, deux chemins qui se
+ * touchent sur le terrain deviennent deux composantes déconnectées et le
+ * routage répond « aucun chemin connu ».
+ */
+export function simplifyLinesKeepingJunctions<T extends LatLon>(
+  lines: T[][],
+  minStepM = 15
+): T[][] {
+  const linesByVertex = new Map<string, number>();
+  for (const line of lines) {
+    const seen = new Set<string>();
+    for (const p of line) {
+      const key = vertexKey(p);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      linesByVertex.set(key, (linesByVertex.get(key) ?? 0) + 1);
+    }
+  }
+  return lines.map((line) => {
+    if (line.length <= 2) return line.slice();
+    const junctions = new Set<string>();
+    for (let i = 1; i < line.length - 1; i++) {
+      const key = vertexKey(line[i]);
+      if ((linesByVertex.get(key) ?? 0) > 1) junctions.add(key);
+    }
+    if (junctions.size === 0) return simplifyLine(line, minStepM);
+    const kept: T[] = [line[0]];
+    for (let i = 1; i < line.length - 1; i++) {
+      const p = line[i];
+      const lastKept = kept[kept.length - 1];
+      if (junctions.has(vertexKey(p))) {
+        if (lastKept.lat !== p.lat || lastKept.lon !== p.lon) kept.push(p);
+      } else if (distanceMeters(lastKept, p) >= minStepM) {
+        kept.push(p);
+      }
+    }
+    const last = line[line.length - 1];
+    const tail = kept[kept.length - 1];
+    if (tail.lat !== last.lat || tail.lon !== last.lon) kept.push(last);
+    return kept;
+  });
+}
+
 /** Longueur approchée d'une ligne (m), pour l'affichage d'un bilan. */
 export function lineLengthM(points: LatLon[]): number {
   let total = 0;

@@ -1,6 +1,10 @@
 // Routes et sentiers : BD TOPO IGN (WFS, source principale en France) et
 // Overpass/OSM (secours hors de France ou si le WFS échoue).
-import { simplifyLine, type GeoBounds, type LatLon } from "@/core/geoLines";
+import {
+  simplifyLinesKeepingJunctions,
+  type GeoBounds,
+  type LatLon,
+} from "@/core/geoLines";
 
 export type RoadKind = "road" | "path";
 
@@ -107,7 +111,12 @@ export function parseRoadsWfs(
   minStepM = 15
 ): RoadWay[] {
   if (!isRecord(payload) || !Array.isArray(payload.features)) return [];
-  const ways: RoadWay[] = [];
+  const pending: Array<{
+    baseId: string;
+    kind: RoadKind;
+    name: string | undefined;
+    lines: Array<{ index: number; points: LatLon[] }>;
+  }> = [];
   payload.features.forEach((feature, index) => {
     if (!isRecord(feature) || !isRecord(feature.geometry)) return;
     const props = isRecord(feature.properties) ? feature.properties : {};
@@ -121,24 +130,36 @@ export function parseRoadsWfs(
         : geometry.type === "LineString"
         ? [coords]
         : [];
+    const lines: Array<{ index: number; points: LatLon[] }> = [];
+    rawLines.forEach((rawLine, lineIndex) => {
+      const points = readLine(rawLine);
+      if (points) lines.push({ index: lineIndex, points });
+    });
+    if (lines.length === 0) return;
     const baseId =
       typeof feature.id === "string" || typeof feature.id === "number"
         ? String(feature.id)
         : `road-${index}`;
-    const name = pickName(props);
-    rawLines.forEach((rawLine, lineIndex) => {
-      const raw = readLine(rawLine);
-      if (!raw) return;
-      const points = simplifyLine(raw, minStepM);
-      if (points.length < 2) return;
+    pending.push({ baseId, kind, name: pickName(props), lines });
+  });
+  const simplified = simplifyLinesKeepingJunctions(
+    pending.flatMap((item) => item.lines.map((line) => line.points)),
+    minStepM
+  );
+  const ways: RoadWay[] = [];
+  let cursor = 0;
+  for (const item of pending) {
+    for (const line of item.lines) {
+      const points = simplified[cursor++];
+      if (points.length < 2) continue;
       ways.push({
-        id: `${baseId}-${lineIndex}`,
-        kind,
-        name,
+        id: `${item.baseId}-${line.index}`,
+        kind: item.kind,
+        name: item.name,
         points,
       });
-    });
-  });
+    }
+  }
   return ways;
 }
 
@@ -205,17 +226,20 @@ export function parseOverpassRoads(
   minStepM = 15
 ): RoadWay[] {
   if (!isRecord(payload) || !Array.isArray(payload.elements)) return [];
-  const ways: RoadWay[] = [];
+  const pending: Array<{
+    id: string;
+    kind: RoadKind;
+    name: string | undefined;
+    raw: LatLon[];
+  }> = [];
   payload.elements.forEach((element, index) => {
     if (!isRecord(element)) return;
     if (element.type !== "way") return;
     const tags = isRecord(element.tags) ? element.tags : {};
     const kind = classifyHighway(tags.highway);
     if (!kind) return;
-    const rawPoints = parseGeometry(element.geometry);
-    if (!rawPoints) return;
-    const points = simplifyLine(rawPoints, minStepM);
-    if (points.length < 2) return;
+    const raw = parseGeometry(element.geometry);
+    if (!raw) return;
     const id =
       typeof element.id === "number" || typeof element.id === "string"
         ? String(element.id)
@@ -224,7 +248,17 @@ export function parseOverpassRoads(
       typeof tags.name === "string" && tags.name.trim()
         ? tags.name.trim()
         : undefined;
-    ways.push({ id, kind, name, points });
+    pending.push({ id, kind, name, raw });
+  });
+  const simplified = simplifyLinesKeepingJunctions(
+    pending.map((item) => item.raw),
+    minStepM
+  );
+  const ways: RoadWay[] = [];
+  pending.forEach((item, position) => {
+    const points = simplified[position];
+    if (points.length < 2) return;
+    ways.push({ id: item.id, kind: item.kind, name: item.name, points });
   });
   return ways;
 }

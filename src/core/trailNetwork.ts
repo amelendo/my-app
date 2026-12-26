@@ -1,6 +1,10 @@
 // Réseau de sentiers du créateur de parcours : itinéraires officiels (BD TOPO
 // IGN) et chemins OSM avec leurs indications d'accès et de fréquentation.
-import { simplifyLine, type GeoBounds, type LatLon } from "@/core/geoLines";
+import {
+  simplifyLinesKeepingJunctions,
+  type GeoBounds,
+  type LatLon,
+} from "@/core/geoLines";
 import type { HikingLine } from "@/core/hikingRoutes";
 import { classifyHighway, HIGHWAY_PATTERN, type RoadWay } from "@/core/roads";
 
@@ -151,7 +155,12 @@ export function parseOsmTrailWays(
   minStepM = 12
 ): TrailWay[] {
   if (!isRecord(payload) || !Array.isArray(payload.elements)) return [];
-  const ways: TrailWay[] = [];
+  const pending: Array<{
+    element: Record<string, unknown>;
+    kind: TrailKind;
+    raw: LatLon[];
+    index: number;
+  }> = [];
   payload.elements.forEach((element, index) => {
     if (!isRecord(element) || element.type !== "way") return;
     const tags = isRecord(element.tags) ? element.tags : {};
@@ -159,8 +168,19 @@ export function parseOsmTrailWays(
     if (!kind) return;
     const raw = readGeometry(element.geometry);
     if (!raw) return;
-    const points = simplifyLine(raw, minStepM);
+    pending.push({ element, kind, raw, index });
+  });
+  const simplified = simplifyLinesKeepingJunctions(
+    pending.map((item) => item.raw),
+    minStepM
+  );
+  const ways: TrailWay[] = [];
+  pending.forEach((item, position) => {
+    const points = simplified[position];
     if (points.length < 2) return;
+    const element = item.element;
+    const tags = isRecord(element.tags) ? element.tags : {};
+    const kind = item.kind;
     const name =
       typeof tags.name === "string" && tags.name.trim()
         ? tags.name.trim()
@@ -172,7 +192,7 @@ export function parseOsmTrailWays(
     const id =
       typeof element.id === "number" || typeof element.id === "string"
         ? `osm-${element.id}`
-        : `osm-${index}`;
+        : `osm-${item.index}`;
     ways.push({
       id,
       kind,

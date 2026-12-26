@@ -1,7 +1,7 @@
 // Relations OSM de randonnée pédestre (Overpass `out geom`) : lecture et
 // conversion en tronçons officiels, en complément de la BD TOPO IGN.
 import {
-  simplifyLine,
+  simplifyLinesKeepingJunctions,
   type GeoBounds,
   type LatLon,
 } from "@/core/geoLines";
@@ -65,11 +65,17 @@ function relationName(tags: Record<string, unknown>): {
   return { name: label, ...(ref ? { ref } : {}) };
 }
 
-function parseRelation(
+interface PendingRouteWay {
+  id: string;
+  name: string;
+  ref?: string;
+  raw: LatLon[];
+}
+
+function collectRelationWays(
   element: unknown,
-  index: number,
-  minStepM: number
-): TrailWay[] {
+  index: number
+): PendingRouteWay[] {
   if (!isRecord(element) || element.type !== "relation") return [];
   const tags = isRecord(element.tags) ? element.tags : {};
   const route =
@@ -83,24 +89,19 @@ function parseRelation(
       ? String(element.id)
       : `rel-${index}`;
   const members = Array.isArray(element.members) ? element.members : [];
-  const ways: TrailWay[] = [];
+  const pending: PendingRouteWay[] = [];
   members.forEach((member, memberIndex) => {
     if (!isRecord(member) || member.type !== "way") return;
     const raw = readGeometry(member.geometry);
     if (!raw) return;
-    const points = simplifyLine(raw, minStepM);
-    if (points.length < 2) return;
-    ways.push({
+    pending.push({
       id: `official-osm-${relationId}-${memberIndex}`,
-      kind: "official",
       name: label.name,
       ...(label.ref ? { ref: label.ref } : {}),
-      points,
-      access: "open",
-      lowTraffic: false,
+      raw,
     });
   });
-  return ways;
+  return pending;
 }
 
 /** Lit une réponse Overpass `out geom` et garde les relations de randonnée. */
@@ -109,9 +110,27 @@ export function parseOsmHikingRoutes(
   minStepM = 20
 ): TrailWay[] {
   if (!isRecord(payload) || !Array.isArray(payload.elements)) return [];
-  const ways: TrailWay[] = [];
+  const pending: PendingRouteWay[] = [];
   payload.elements.forEach((element, index) => {
-    ways.push(...parseRelation(element, index, minStepM));
+    pending.push(...collectRelationWays(element, index));
+  });
+  const simplified = simplifyLinesKeepingJunctions(
+    pending.map((item) => item.raw),
+    minStepM
+  );
+  const ways: TrailWay[] = [];
+  pending.forEach((item, position) => {
+    const points = simplified[position];
+    if (points.length < 2) return;
+    ways.push({
+      id: item.id,
+      kind: "official",
+      name: item.name,
+      ...(item.ref ? { ref: item.ref } : {}),
+      points,
+      access: "open",
+      lowTraffic: false,
+    });
   });
   return ways;
 }
